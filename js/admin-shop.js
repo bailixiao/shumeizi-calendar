@@ -954,7 +954,7 @@
             </div>`}
           </li>`).join('')}</ul>` : '<p class="panel-empty">這一場還沒有訂單</p>'}
         ${d.prep.length ? `<button type="button" class="btn btn-small" data-copy-pick>📋 複製${d.prep.length > 1 || g.pickups.length ? '這一區的取貨名單' : '訂單名單'}</button>` : ''}
-        ${orphan.length ? `<div class="notice notice-error"><p>有 ${orphan.length} 張訂單的取貨場次已經拿掉了：${orphan.map((o) => esc(o.name)).join('、')}，請幫他們「改單」換場次。</p></div>` : ''}
+        ${orphan.length ? `<div class="notice notice-error shop-orphan"><p>有 ${orphan.length} 張訂單的取貨場次已經拿掉了，不在上面任何一場裡。${edit ? '按名字幫他們「改單」換場次（或改自取、配送）：' : '請管理者幫他們改單換場次：'}</p>${edit ? `<div class="shop-orphan-btns">${orphan.map((o) => `<button type="button" class="btn btn-small" data-edit-order="${esc(o.id)}">✏️ ${esc(o.name)}・${money(o.total)}</button>`).join('')}</div>` : `<p>${orphan.map((o) => esc(o.name)).join('、')}</p>`}</div>` : ''}
       </section>`}`;
     flash = '';
     bindZoom(body);

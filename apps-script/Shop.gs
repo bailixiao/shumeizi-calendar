@@ -626,6 +626,24 @@ function adminShop_() {
     ledgerUrls: shopJson_(PropertiesService.getScriptProperties().getProperty('LEDGER_SHEET_URLS'), {}) }; // 每一年的植素園記帳
 }
 
+/** 📊 全部訂單（2026/11/30）：所有團購的有效訂單，新的在上面；每月統計在畫面算 */
+function adminShopAllOrders_() {
+  var gm = {};
+  readTable_(SHEETS.SHOP_GROUPS).forEach(function (g) { gm[g['團購ID']] = g; });
+  var orders = readTable_(SHEETS.SHOP_ORDERS)
+    .filter(function (o) { return o['狀態'] !== '已取消' && gm[o['團購ID']]; })
+    .map(function (o) {
+      return {
+        id: o['訂單ID'], groupId: o['團購ID'], groupName: gm[o['團購ID']]['名稱'], name: o['姓名'], createdAt: String(o['建立時間'] || ''),
+        total: Number(o['金額']) || 0, paid: o['已付款'] === '是', picked: o['已取貨'] === '是', confirmed: o['已確認'] === '是', pay: o['付款方式'] || '',
+        method: o['領貨方式'] || '出攤', spot: o['自取地點'] || '', spotDate: o['自取日期'] || '', pickupDate: o['取貨日期'] || '', web: o['來源'] === '團購網頁',
+        items: shopJson_(o['品項'], []).map(function (it) { return { name: it.name, qty: it.qty, gift: it.gift ? true : undefined }; })
+      };
+    })
+    .sort(function (a, b) { return a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0; });
+  return { orders: orders };
+}
+
 /** body = { id }：一次團購的全部（含付款說明、所有訂單、備貨清單、總覽） */
 function adminShopGroup_(body) {
   var g = findById_(readTable_(SHEETS.SHOP_GROUPS), '團購ID', body.id);

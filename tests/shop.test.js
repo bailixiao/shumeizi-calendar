@@ -1076,3 +1076,17 @@ test('刪場次時可以把訂單移到別場（moves），也可以移到剛加
   const d = ok(call('adminShopGroup', { id: gid }));
   assert.deepEqual(d.orders.filter((o) => o.status !== '已取消').map((o) => [o.pickupId, o.pickupDate]), [['P-new1', '2026-10-25'], ['P-new1', '2026-10-25']]);
 });
+
+test('📊 全部訂單：所有團購的有效訂單、新的在上面、帶團購名稱（2026/11/30）', () => {
+  const { call, ok, gid, ids, tofu, order } = setup();
+  ok(order({ name: '王小明', source: '官網', items: [{ id: tofu.id, qty: 2 }], pickupId: ids[0] }));
+  const o2 = ok(order({ name: '測試甲', source: '官網', items: [{ id: tofu.id, qty: 1 }], pickupId: ids[0] }));
+  ok(call('adminShopOrderSet', { orderId: o2.order.id, cancel: true }));
+  const d = ok(call('adminShopAllOrders', {}));
+  assert.equal(d.orders.length, 1, '取消的不列');
+  assert.equal(d.orders[0].name, '王小明');
+  assert.equal(d.orders[0].groupId, gid);
+  assert.ok(d.orders[0].groupName);
+  assert.ok(d.orders[0].total > 0);
+  assert.equal(d.orders[0].phone, undefined, '不回電話');
+});

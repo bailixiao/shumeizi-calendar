@@ -65,6 +65,49 @@
     return showList(body, guard);
   }
 
+  // ---------- 📊 全部訂單（2026/11/30）：每個月、全部加起來，下面是訂單 ----------
+
+  async function loadAllOrders(box, guard) {
+    let d;
+    try { d = await Api.admin('adminShopAllOrders', {}, true); } catch (e) { if (!guard(e, box)) box.innerHTML = `<p class="panel-empty">${esc(e.message || '載入失敗')}</p>`; return; }
+    if (!box.isConnected) return;
+    renderAllOrders(box, d.orders);
+  }
+
+  function renderAllOrders(box, orders) {
+    const month = (o) => String(o.createdAt).slice(0, 7);
+    const num = (n) => Number(n || 0).toLocaleString('zh-TW');
+    const sum = (list) => ({ n: list.length, total: list.reduce((a, o) => a + o.total, 0), paid: list.reduce((a, o) => a + (o.paid ? o.total : 0), 0) });
+    const months = [...new Set(orders.map(month))].filter(Boolean).sort().reverse();
+    if (state.ordMonth && months.indexOf(state.ordMonth) === -1) state.ordMonth = '';
+    const row = (key, label, s) => `<tr class="${state.ordMonth === key ? 'is-on' : ''}${key ? '' : ' all-orders-total'}" data-ord-month="${esc(key)}" tabindex="0">
+      <th>${label}</th><td>${s.n}</td><td>${num(s.total)}</td><td>${num(s.paid)}</td><td${s.total - s.paid ? ' class="all-orders-unpaid"' : ''}>${num(s.total - s.paid)}</td></tr>`;
+    const q = (state.ordQ || '').trim();
+    const list = orders.filter((o) => (!state.ordMonth || month(o) === state.ordMonth) && (!q || o.name.indexOf(q) !== -1 || o.groupName.indexOf(q) !== -1));
+    const where = (o) => o.method === '自取' ? `🏠 自取：${esc(o.spot)}${o.spotDate ? ' ' + esc(Fmt.shortDate(o.spotDate)) : ''}` : o.method === '配送' ? '🚚 配送' : `🌿 出攤${o.pickupDate ? '：' + esc(Fmt.shortDate(o.pickupDate)) : ''}`;
+    box.innerHTML = orders.length ? `
+      <div class="stock-table-wrap"><table class="stock-table all-orders-months">
+        <thead><tr><th>月份</th><th>張</th><th>金額</th><th>已付</th><th>未付</th></tr></thead>
+        <tbody>${row('', '全部加起來', sum(orders))}${months.map((m) => row(m, `${m.slice(0, 4)}/${Number(m.slice(5))} 月`, sum(orders.filter((o) => month(o) === m)))).join('')}</tbody>
+      </table></div>
+      <p class="hint">金額單位：元。照下單日期分月份，不含取消的訂單。點月份＝下面只列那個月。</p>
+      <h3 class="admin-sub">${state.ordMonth ? `${Number(state.ordMonth.slice(5))} 月的訂單` : '全部訂單'}<span class="h2-sub">${list.length} 張・${money(sum(list).total)}</span></h3>
+      <input class="input" type="search" data-ord-q placeholder="🔍 找名字或團購" value="${esc(state.ordQ || '')}">
+      ${list.length ? `<ul class="shop-orders">${list.map((o) => `<li class="shop-order${o.picked ? ' is-picked' : ''}">
+        <div class="shop-order-head"><strong>${o.web ? '🌐 ' : ''}${esc(o.name)}</strong><span>${money(o.total)}</span></div>
+        <p class="muted"><a href="#/admin/shop/g/${encodeURIComponent(o.groupId)}">🛒 ${esc(o.groupName)}</a>・${esc(Fmt.shortDate(o.createdAt.slice(0, 10)))} 下單</p>
+        <p class="all-orders-items">${o.items.map((it) => `${it.gift ? '🎁' : ''}${esc(it.name)}×${it.qty}`).join('、')}</p>
+        <p class="shop-order-where">${where(o)}・${o.pay === '轉帳' ? '轉帳' : o.pay === 'LINE Pay' ? '💚 LINE Pay' : '付現'}・${o.paid ? '<b class="all-orders-paid">已付</b>' : '<b class="all-orders-unpaid">未付</b>'}${o.picked ? '・已取貨' : ''}</p>
+      </li>`).join('')}</ul>` : '<p class="panel-empty">找不到訂單</p>'}` : '<p class="panel-empty">還沒有訂單</p>';
+    box.querySelectorAll('[data-ord-month]').forEach((tr) => {
+      const go = () => { state.ordMonth = tr.dataset.ordMonth; renderAllOrders(box, orders); };
+      tr.addEventListener('click', go);
+      tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') go(); });
+    });
+    const qi = box.querySelector('[data-ord-q]');
+    if (qi) qi.addEventListener('input', () => { state.ordQ = qi.value; const pos = qi.selectionStart; renderAllOrders(box, orders); const n = box.querySelector('[data-ord-q]'); n.focus(); n.setSelectionRange(pos, pos); });
+  }
+
   // ---------- 列表：團購＋商品庫 ----------
 
   function showList(body, guard) {
@@ -111,8 +154,8 @@
         <a class="btn stock-btn is-in" href="#/admin/shop/stock/in">➕ 商品增加</a>
         <a class="btn stock-btn is-out" href="#/admin/shop/stock/out">➖ 商品減少</a>
       </div>` : ''}
-      <div class="seg shop-tabs">${[['stock', '📦 庫存'], ['groups', '🛒 團購'], ['records', '📜 進出紀錄']].map(([v, l]) => `<label class="seg-item"><input type="radio" name="shoptab" value="${v}"${state.tab === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
-      ${state.tab === 'groups' ? `
+      <div class="seg shop-tabs">${[['stock', '📦 庫存'], ['groups', '🛒 團購'], ['records', '📜 進出紀錄'], ['orders', '📊 全部訂單']].map(([v, l]) => `<label class="seg-item"><input type="radio" name="shoptab" value="${v}"${state.tab === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
+      ${state.tab === 'orders' ? '<div data-all-orders><p class="panel-empty">載入中⋯</p></div>' : state.tab === 'groups' ? `
         <div class="admin-actions">${edit ? '<a class="btn btn-primary" href="#/admin/shop/new">＋ 開團</a>' : ''}<a class="btn" href="#/admin/shop/members">👥 會員</a></div>
         ${groupsHtml}` : state.tab === 'records' ? `
         ${edit && st.records.some((r) => r.type === '進' && r.method === '初存' && !r.orderId) ? '<div class="admin-actions"><button type="button" class="btn" data-to-buy>🔁 初存改成買進</button></div>' : ''}
@@ -134,6 +177,7 @@
         <p class="hint">目前庫存＝進貨－出貨（團購一下單就扣，取消會還回去；開團選「限量照庫存」就照這個數字賣）。點商品可以修改（名稱、照片、規格、編號、分類）；停用的商品不能再加進新的團購。</p>`}`;
     flash = '';
     bindZoom(body);
+    if (state.tab === 'orders') loadAllOrders(body.querySelector('[data-all-orders]'), guard);
     body.querySelectorAll('input[name=shoptab]').forEach((r) => r.addEventListener('change', () => { state.tab = r.value; renderList(body, guard, data, false); }));
     // 📜 進出紀錄：找品項（2026/11/4）；打的字每個都要有（空白隔開），下面寫幾筆、進出合計
     const rq = body.querySelector('[data-rec-q]');

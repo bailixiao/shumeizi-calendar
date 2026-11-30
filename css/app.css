@@ -2423,6 +2423,17 @@ button.veg-chip:hover { border-color: var(--ok); }
 .shop-pickrow.is-removed { border-style: dashed; }
 .shop-pick-move p { margin: 0 0 6px; }
 .shop-pick-move select { margin-bottom: 6px; }
+/* 📊 全部訂單（2026/11/30） */
+.all-orders-months tr[data-ord-month] { cursor: pointer; }
+.all-orders-months tr.is-on th, .all-orders-months tr.is-on td { background: var(--teal); color: var(--paper); }
+.all-orders-months tr.all-orders-total th, .all-orders-months tr.all-orders-total td { font-weight: 700; }
+.all-orders-months td { text-align: right; white-space: nowrap; }
+.all-orders-unpaid { color: #c0392b; }
+.all-orders-months tr.is-on .all-orders-unpaid { color: var(--paper); }
+.all-orders-paid { color: var(--teal); }
+.all-orders-items { margin: 4px 0; }
+.stock-table.all-orders-months th, .stock-table.all-orders-months td { padding: 8px 6px; }
+@media (max-width: 480px) { .shop-tabs .seg-item { flex-basis: 40%; } .shop-tabs .seg-item:nth-child(2) span { border-right: 0; } .shop-tabs .seg-item:nth-child(-n+2) span { border-bottom: 1px solid var(--line); } .all-orders-months { font-size: .9rem; } }
 .shop-order { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; background: var(--card); }
 .shop-order p { margin: 4px 0; }
 .shop-order.is-picked { background: var(--ok-soft); }

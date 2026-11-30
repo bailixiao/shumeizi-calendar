@@ -1058,3 +1058,21 @@ test('取貨場次可以自己加（日期、時間、地點）、和行事曆�
   assert.match(JSON.stringify(r.warnings), /拿掉的取貨場次還有 1 張訂單/);
   assert.equal(env.sheets['團購'].data.find((x) => x[0] === gid)[4], ids[0], '都是活動：照舊存逗號');
 });
+
+test('刪場次時可以把訂單移到別場（moves），也可以移到剛加的場次（2026/11/30）', () => {
+  const { env, call, ok, gid, ids, tofu, order } = setup();
+  const g = ok(call('adminShopGroup', { id: gid })).group;
+  const save = (pickups, moves) => call('adminShopSaveGroup', { group: { id: gid, name: g.name, deadline: g.deadline, pickups, items: g.itemSettings, moves } });
+  ok(save([ids[0], { id: 'P-old1', date: '2026-10-20', startTime: '10:00', location: '竹北' }]));
+  ok(order({ name: '王小明', source: '官網', items: [{ id: tofu.id, qty: 1 }], pickupId: 'P-old1' }));
+  ok(order({ name: '測試甲', source: '官網', items: [{ id: tofu.id, qty: 1 }], pickupId: 'P-old1' }));
+  // 亂填的 moves 不理（from 沒拿掉、to 不存在）
+  const r0 = ok(save([ids[0], { id: 'P-old1', date: '2026-10-20', startTime: '10:00', location: '竹北' }], [{ from: 'P-old1', to: ids[0] }, { from: ids[0], to: 'P-nope' }]));
+  assert.equal(r0.moved, 0);
+  // 刪掉 P-old1、加一場新的 P-new1，訂單移過去
+  const r = ok(save([ids[0], { id: 'P-new1', date: '2026-10-25', startTime: '', location: '關新' }], [{ from: 'P-old1', to: 'P-new1' }]));
+  assert.equal(r.moved, 2);
+  assert.doesNotMatch(JSON.stringify(r.warnings), /拿掉的取貨場次/);
+  const d = ok(call('adminShopGroup', { id: gid }));
+  assert.deepEqual(d.orders.filter((o) => o.status !== '已取消').map((o) => [o.pickupId, o.pickupDate]), [['P-new1', '2026-10-25'], ['P-new1', '2026-10-25']]);
+});

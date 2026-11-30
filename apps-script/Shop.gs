@@ -923,6 +923,7 @@ function adminShopSaveGroup_(body) {
       '團購網頁': !external ? '是' : '', // 2026/11/4：行事曆下單的團一律放到植素園happy購（規格 0.6.3）
       '領貨方式': methods.join(','), '自取地點': spots.length ? JSON.stringify(spots) : '', '配送說明': methods.indexOf('配送') !== -1 ? cleanText_(g.deliveryNote) : '' };
     var warnings = [];
+    var moved = 0;
     var row;
     if (g.id) {
       row = findById_(rows, '團購ID', g.id);
@@ -936,6 +937,24 @@ function adminShopSaveGroup_(body) {
         if (sold[id] && !items.some(function (it) { return it.id === id; })) { var p = findById_(products, '商品ID', id); warnings.push('「' + (p ? p['名稱'] : id) + '」拿掉了，但已經有人訂（訂單還在）'); }
       });
       var removed = shopPickupEntries_(row).map(function (e) { return e.id; }).filter(function (id) { return id && pickups.indexOf(id) === -1; });
+      // 刪場次時把訂單移到別場（2026/11/30）：moves = [{ from: 拿掉的場次, to: 還在的場次 }]
+      var moveTo = {};
+      (Array.isArray(g.moves) ? g.moves : []).forEach(function (m) {
+        var from = String(m && m.from || ''), to = String(m && m.to || '');
+        if (from && to && removed.indexOf(from) !== -1 && pickups.indexOf(to) !== -1) moveTo[from] = to;
+      });
+      if (Object.keys(moveTo).length) {
+        var newPk = {};
+        shopPickups_({ '取貨場次': pickupCell }).forEach(function (p) { newPk[p.id] = p; });
+        orders.forEach(function (o) {
+          if (o['團購ID'] !== row['團購ID'] || o['狀態'] === '已取消' || (o['領貨方式'] || '出攤') !== '出攤' || !moveTo[o['取貨活動ID']]) return;
+          var to = newPk[moveTo[o['取貨活動ID']]];
+          if (!to) return;
+          updateRow_(SHEETS.SHOP_ORDERS, o, { '取貨活動ID': to.id, '取貨日期': to.date, '更新時間': now });
+          moved++;
+        });
+        if (moved) { invalidateTable_(SHEETS.SHOP_ORDERS); writeDutyLog_('團購', '換場次｜' + name + '｜' + moved + ' 張訂單' + adminTag_()); }
+      }
       removed.forEach(function (id) {
         var n = orders.filter(function (o) { return o['團購ID'] === row['團購ID'] && o['狀態'] !== '已取消' && o['取貨活動ID'] === id; }).length;
         if (n) warnings.push('拿掉的取貨場次還有 ' + n + ' 張訂單（訂單還在，請通知他們改場次）');
@@ -949,7 +968,7 @@ function adminShopSaveGroup_(body) {
     writeDutyLog_('團購', (g.id ? '修改' : '開團') + '｜' + name + '｜截止 ' + deadline + '｜' + (external ? '賣貨便' : items.length + ' 樣商品') + (values['狀態'] === '結束' ? '｜已結束' : '') + adminTag_());
     SpreadsheetApp.flush();
     invalidateTable_(SHEETS.SHOP_GROUPS);
-    return { id: row['團購ID'], warnings: warnings, remindAt: remindAt || '' };
+    return { id: row['團購ID'], warnings: warnings, remindAt: remindAt || '', moved: moved };
   });
 }
 

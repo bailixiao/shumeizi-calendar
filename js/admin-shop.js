@@ -18,7 +18,7 @@
   const money = (n) => `${Number(n || 0).toLocaleString('zh-TW')} 元`;
   const itemsText = (items) => items.map((it) => `${it.gift ? '🎁' : ''}${it.name}×${it.qty}`).join('、'); // 🎁＝優惠碼送的
   // 開團表單的一場取貨（2026/11/25，像自取地點一樣可以加、刪）：行事曆的活動（data-duty）或自己填日期、時間、地點
-  const pickRow = (p) => p.custom === false ? `<div class="shop-spot shop-pickrow" data-pick data-duty="${esc(p.id)}">
+  const pickRow = (p) => p.custom === false ? `<div class="shop-spot shop-pickrow" data-pick data-duty="${esc(p.id)}" data-label="${esc(Fmt.shortDate(p.date) + (p.startTime ? ' ' + p.startTime : '') + ' ' + p.name)}">
     <p class="shop-pick-text"><span class="cat-tag cat-${esc(p.category)}">${esc(Fmt.catLabel(p.category))}</span><b>${esc(Fmt.shortDate(p.date))}${p.startTime ? ' ' + esc(p.startTime) : ''}</b> ${esc(p.name)}${p.location ? `<small>📍 ${esc(p.location)}</small>` : ''}<small>📅 行事曆的活動（日期、地點跟著活動）</small></p>
     <button type="button" class="btn btn-small btn-quiet-danger" data-del-pick>刪除這場</button>
   </div>` : `<div class="shop-spot shop-pickrow" data-pick data-pid="${esc(p.id || '')}">
@@ -27,6 +27,7 @@
     <label><span>地點</span><input class="input" data-k="pickLoc" maxlength="40" value="${esc(p.location || '')}" placeholder="例：宏宗聖堂道學院"></label>
     <button type="button" class="btn btn-small btn-quiet-danger" data-del-pick>刪除這場</button>
   </div>`;
+  const newPickId = () => 'P-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // 還沒存的自己加場次先給 id，刪場次移訂單可以選它（2026/11/30）
   // 開團表單的一個自取地點（名稱、地址、時間說明、自取日期）
   const spotDateInput = (d) => `<span class="shop-spot-date"><input class="input" type="date" data-k="spotDate" value="${esc(d)}"><button type="button" class="link-btn" data-del-date aria-label="拿掉這天">✕</button></span>`;
   const spotRow = (sp) => `<div class="shop-spot" data-spot>
@@ -763,15 +764,50 @@
     });
     // 取貨場次：再加一場（自己填）、從行事曆的活動加、刪除
     const picks = f.querySelector('[data-picks]');
-    f.querySelector('[data-add-pick]').addEventListener('click', () => { picks.insertAdjacentHTML('beforeend', pickRow({})); picks.lastElementChild.querySelector('input').focus(); });
+    // 刪場次時把訂單移到別場（2026/11/30）：那一場有訂單就先標「要刪掉」，選要移到哪一場
+    const pickCount = {};
+    if (id && detail) detail.orders.forEach((o) => { if (o.status !== '已取消' && (o.method || '出攤') === '出攤' && o.pickupId) pickCount[o.pickupId] = (pickCount[o.pickupId] || 0) + 1; });
+    const rowId = (row) => row.dataset.duty || row.dataset.pid || '';
+    const rowLabel = (row) => {
+      if (row.dataset.duty) return row.dataset.label || '';
+      const dd = row.querySelector('[data-k=pickDate]').value, t = row.querySelector('[data-k=pickTime]').value, l = row.querySelector('[data-k=pickLoc]').value.trim();
+      return dd ? Fmt.shortDate(dd) + (t ? ' ' + t : '') + (l ? ' ' + l : '') : '';
+    };
+    const refreshMoves = () => {
+      const live = [...picks.querySelectorAll('[data-pick]:not([data-removed])')].filter((r) => rowId(r) && rowLabel(r));
+      picks.querySelectorAll('[data-move]').forEach((sel) => {
+        const keep = sel.value;
+        sel.innerHTML = live.map((r) => `<option value="${esc(rowId(r))}">➡️ ${esc(rowLabel(r))}</option>`).join('') + '<option value="">之後再說（訂單留著，到「⚠️ 要換場次」改）</option>';
+        if (sel.dataset.init && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+        sel.dataset.init = '1';
+      });
+    };
+    f.querySelector('[data-add-pick]').addEventListener('click', () => { picks.insertAdjacentHTML('beforeend', pickRow({ id: newPickId() })); picks.lastElementChild.querySelector('input').focus(); refreshMoves(); });
     const addDuty = f.querySelector('[data-add-duty]');
     if (addDuty) addDuty.addEventListener('change', () => {
       const d = duties.find((x) => x.id === addDuty.value);
       addDuty.value = '';
       if (!d || picks.querySelector(`[data-duty="${CSS.escape(d.id)}"]`)) return;
       picks.insertAdjacentHTML('beforeend', pickRow(Object.assign({}, d, { custom: false })));
+      refreshMoves();
     });
-    picks.addEventListener('click', (ev) => { const b = ev.target.closest('[data-del-pick]'); if (b) b.closest('[data-pick]').remove(); });
+    picks.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-del-pick]');
+      if (b) {
+        const row = b.closest('[data-pick]');
+        const n = pickCount[rowId(row)] || 0;
+        if (!n) { row.remove(); refreshMoves(); return; }
+        row.dataset.removed = '1';
+        row.classList.add('is-removed');
+        row.insertAdjacentHTML('beforeend', `<div class="shop-pick-move" data-move-box><p>🗑️ 要刪掉 <b>${esc(rowLabel(row))}</b>，這場有 <b>${n}</b> 張訂單，要移到：</p>
+          <select class="input" data-move aria-label="訂單要移到哪一場"></select>
+          <button type="button" class="btn btn-small" data-undo-pick>復原（不刪了）</button></div>`);
+        refreshMoves();
+      }
+      const u = ev.target.closest('[data-undo-pick]');
+      if (u) { const row = u.closest('[data-pick]'); delete row.dataset.removed; row.classList.remove('is-removed'); row.querySelector('[data-move-box]').remove(); refreshMoves(); }
+    });
+    picks.addEventListener('change', (ev) => { if (!ev.target.matches('[data-move]')) refreshMoves(); });
     // 領貨方式：勾了才出現那一區；自取地點可以再加
     f.querySelectorAll('input[name=method]').forEach((c) => c.addEventListener('change', () => { f.querySelector(`[data-method-box="${c.value}"]`).hidden = !c.checked; }));
     f.querySelector('[data-add-spot]').addEventListener('click', () => { f.querySelector('[data-spots]').insertAdjacentHTML('beforeend', spotRow({ name: '', address: '', note: '' })); });
@@ -804,7 +840,8 @@
         payInfo: f.elements.payInfo.value, web: true, // 2026/11/4：團購都在植素園happy購（規格 0.6.3）
         bank: { bank: f.elements.bankName.value.trim(), branch: f.elements.bankBranch.value.trim(), account: f.elements.bankAccount.value.trim(), holder: f.elements.bankHolder.value.trim() },
         status: f.querySelector('input[name=status]:checked') ? f.querySelector('input[name=status]:checked').value : '開放',
-        pickups: [...f.querySelectorAll('[data-pick]')].map((x) => x.dataset.duty ? x.dataset.duty : { id: x.dataset.pid || '', date: x.querySelector('[data-k=pickDate]').value, startTime: x.querySelector('[data-k=pickTime]').value, location: x.querySelector('[data-k=pickLoc]').value.trim() })
+        moves: [...f.querySelectorAll('[data-pick][data-removed]')].map((x) => ({ from: rowId(x), to: x.querySelector('[data-move]').value })).filter((m) => m.to),
+        pickups: [...f.querySelectorAll('[data-pick]:not([data-removed])')].map((x) => x.dataset.duty ? x.dataset.duty : { id: x.dataset.pid || '', date: x.querySelector('[data-k=pickDate]').value, startTime: x.querySelector('[data-k=pickTime]').value, location: x.querySelector('[data-k=pickLoc]').value.trim() })
           .filter((p) => typeof p === 'string' || p.date || p.startTime || p.location), // 整列空白的不算
         methods: [...f.querySelectorAll('input[name=method]:checked')].map((x) => x.value),
         spots: [...f.querySelectorAll('[data-spot]')].map((x) => ({ name: x.querySelector('[data-k=spotName]').value.trim(), address: x.querySelector('[data-k=spotAddress]').value.trim(), note: x.querySelector('[data-k=spotNote]').value.trim(), dates: [...x.querySelectorAll('[data-k=spotDate]')].map((d) => d.value).filter(Boolean) })),
@@ -821,6 +858,7 @@
         const remind = res.remindAt ? `截止前一天的提醒會在 ${res.remindAt} 自動推播。` : '';
         flash = res.warnings.length ? AdminPage.notice('error', '已存檔，請注意', res.warnings.join('；') + (remind ? '　' + remind : ''))
           : AdminPage.notice('success', id ? '已存檔' : '開團了 🎉', (id ? '' : '按「📣 推播開團通知」告訴大家吧！') + remind);
+        if (res.moved) flash = AdminPage.notice('success', `已把 ${res.moved} 張訂單移到新場次`, '') + flash;
         location.hash = '#/admin/shop/g/' + encodeURIComponent(res.id);
       } catch (e) {
         Busy.hide();
@@ -835,6 +873,8 @@
   // ---------- 一次團購：總覽、備貨清單、取貨名單 ----------
 
   let flash = '';
+  const ORPHAN = '__orphan'; // 取貨名單的「⚠️ 要換場次」分頁（2026/11/30）
+  const ALL = '__all'; // 取貨名單的「📋 全部」分頁（2026/11/30）
 
   function showGroup(body, guard, id) {
     AdminPage.swr('shop:' + id, () => Api.admin('adminShopGroup', { id }, true), (data, stale) => renderGroup(body, guard, data, stale), body);
@@ -869,12 +909,18 @@
   function renderGroup(body, guard, d, stale) {
     const g = d.group;
     const edit = canEdit();
-    if (!d.prep.some((p) => p.key === state.pickup)) state.pickup = d.prep[0] ? d.prep[0].key : '';
+    const orphan = d.orders.filter((o) => o.status !== '已取消' && (o.method || '出攤') === '出攤' && o.pickupId && !g.pickups.some((p) => p.id === o.pickupId));
+    const tabs = d.prep.length > 1 || orphan.length > 0;
+    if (!(state.pickup === ORPHAN && orphan.length) && !(state.pickup === ALL && tabs) && !d.prep.some((p) => p.key === state.pickup)) state.pickup = d.prep[0] ? d.prep[0].key : '';
+    const pickWhere = (o) => { // 📋 全部：出攤的寫在哪一場
+      if (o.method === '自取' || o.method === '配送') return '';
+      const p = g.pickups.find((x) => x.id === o.pickupId);
+      return p ? `🌿 出攤：${esc(Fmt.shortDate(p.date))}${p.startTime ? ' ' + esc(p.startTime) : ''}${p.location ? ' ' + esc(p.location) : ''}` : o.pickupId ? '⚠️ 取貨場次已經拿掉了' : '🌿 出攤取貨';
+    };
     const s = d.summary;
     const q = state.q.trim();
-    const list = d.orders.filter((o) => bucketOf(g, o) === state.pickup && (!q || o.name.indexOf(q) !== -1))
+    const list = (state.pickup === ALL ? d.orders : state.pickup === ORPHAN ? orphan : d.orders.filter((o) => bucketOf(g, o) === state.pickup)).filter((o) => !q || o.name.indexOf(q) !== -1)
       .sort((a, b) => (a.status === '已取消') - (b.status === '已取消') || (a.picked - b.picked) || (a.name < b.name ? -1 : 1));
-    const orphan = g.pickups.length ? d.orders.filter((o) => o.status !== '已取消' && o.method === '出攤' && !g.pickups.some((p) => p.id === o.pickupId)) : [];
     body.innerHTML = `
       ${AdminPage.staleNote(stale)}
       ${flash}
@@ -935,13 +981,14 @@
 
       <section class="stats-section">
         <h3 class="admin-sub">✅ ${d.prep.length > 1 || g.pickups.length ? '取貨名單' : '訂單名單'}</h3>
-        ${d.prep.length > 1 ? `<div class="seg shop-pickup-seg">${d.prep.map((p) => `<label class="seg-item"><input type="radio" name="pk" value="${esc(p.key)}"${p.key === state.pickup ? ' checked' : ''}><span>${esc(p.pickup ? Fmt.shortDate(p.pickup.date) : p.label ? p.label.replace(/^\S+ /, '') : '出攤')}</span></label>`).join('')}</div>` : ''}
-        ${d.prep.length ? `<p class="muted">${esc(bucketLabel(g, d.prep.find((p) => p.key === state.pickup) || d.prep[0]))}</p>` : ''}
+        ${tabs ? `<div class="seg shop-pickup-seg"><label class="seg-item"><input type="radio" name="pk" value="${ALL}"${state.pickup === ALL ? ' checked' : ''}><span>📋 全部（${d.orders.filter((o) => o.status !== '已取消').length}）</span></label>${d.prep.map((p) => `<label class="seg-item"><input type="radio" name="pk" value="${esc(p.key)}"${p.key === state.pickup ? ' checked' : ''}><span>${esc(p.pickup ? Fmt.shortDate(p.pickup.date) : p.label ? p.label.replace(/^\S+ /, '') : '出攤')}</span></label>`).join('')}${orphan.length ? `<label class="seg-item seg-warn"><input type="radio" name="pk" value="${ORPHAN}"${state.pickup === ORPHAN ? ' checked' : ''}><span>⚠️ 要換場次（${orphan.length}）</span></label>` : ''}</div>` : ''}
+        ${state.pickup === ORPHAN ? '<p class="hint">這些訂單選的取貨場次已經拿掉了，按「改單」幫他們換場次（或改自取、配送）。</p>' : state.pickup === ALL ? '<p class="muted">這次團購的全部訂單（取消的排最後）</p>' : d.prep.length ? `<p class="muted">${esc(bucketLabel(g, d.prep.find((p) => p.key === state.pickup) || d.prep[0]))}</p>` : ''}
         <input class="input" type="search" data-q placeholder="🔍 找名字" value="${esc(state.q)}">
         ${list.length ? `<ul class="shop-orders">${list.map((o) => `
           <li class="shop-order${o.status === '已取消' ? ' is-cancelled' : o.picked ? ' is-picked' : ''}">
             <div class="shop-order-head"><strong>${o.web ? '<span title="團購網頁的客人">🌐 </span>' : ''}${esc(o.name)}</strong><span>${money(o.total)}</span></div>
             <ul class="shop-order-items">${o.items.map((it) => `<li><span>${it.gift ? "🎁 " : ""}${esc(it.name)}</span><span class="shop-order-price">${it.gift ? "送的" : money(it.price)} ×${it.qty}</span></li>`).join("")}</ul>
+            ${state.pickup === ALL && pickWhere(o) ? `<p class="shop-order-where">${pickWhere(o)}</p>` : ''}
             ${orderWhere(o) ? `<p class="shop-order-where">${orderWhere(o)}</p>` : ''}
             ${(o.discounts || []).length ? `<p class="shop-order-promo">${o.discounts.map((x) => x.code ? `🎟️ ${esc(x.code)}・${esc(x.name)}${x.discount ? ' －' + money(x.discount) : ''}` : `🏷️ ${esc(x.name)} －${money(x.discount)}`).join('、')}</p>` : ''}
             <p class="muted">${o.pay === '轉帳' ? `轉帳${o.last5 ? '・' + (o.transferDate ? esc(Fmt.shortDate(o.transferDate)) + ' ' : '') + '末五碼 ' + esc(o.last5) : '・還沒填末五碼'}` : o.pay === 'LINE Pay' ? '💚 LINE Pay' : o.method === '配送' ? '貨到付現' : '取貨付現'}${o.note ? '・' + esc(o.note) : ''}${o.status === '已取消' ? '・已取消' : ''}</p>
@@ -953,8 +1000,8 @@
               ${edit ? `<button type="button" class="btn btn-small" data-edit-order="${esc(o.id)}">改單</button><button type="button" class="btn btn-small" data-note="${esc(o.id)}">備註</button><button type="button" class="btn btn-small btn-quiet-danger" data-cancel="${esc(o.id)}">取消</button>` : ''}
             </div>`}
           </li>`).join('')}</ul>` : '<p class="panel-empty">這一場還沒有訂單</p>'}
-        ${d.prep.length ? `<button type="button" class="btn btn-small" data-copy-pick>📋 複製${d.prep.length > 1 || g.pickups.length ? '這一區的取貨名單' : '訂單名單'}</button>` : ''}
-        ${orphan.length ? `<div class="notice notice-error shop-orphan"><p>有 ${orphan.length} 張訂單的取貨場次已經拿掉了，不在上面任何一場裡。${edit ? '按名字幫他們「改單」換場次（或改自取、配送）：' : '請管理者幫他們改單換場次：'}</p>${edit ? `<div class="shop-orphan-btns">${orphan.map((o) => `<button type="button" class="btn btn-small" data-edit-order="${esc(o.id)}">✏️ ${esc(o.name)}・${money(o.total)}</button>`).join('')}</div>` : `<p>${orphan.map((o) => esc(o.name)).join('、')}</p>`}</div>` : ''}
+        ${d.prep.length && state.pickup !== ORPHAN && state.pickup !== ALL ? `<button type="button" class="btn btn-small" data-copy-pick>📋 複製${d.prep.length > 1 || g.pickups.length ? '這一區的取貨名單' : '訂單名單'}</button>` : ''}
+        ${orphan.length && state.pickup !== ORPHAN ? `<div class="notice notice-error shop-orphan"><p>有 ${orphan.length} 張訂單的取貨場次已經拿掉了，不在上面任何一場裡。</p><button type="button" class="btn btn-small" data-go-orphan>⚠️ 看要換場次的訂單</button></div>` : ''}
       </section>`}`;
     flash = '';
     bindZoom(body);
@@ -966,6 +1013,8 @@
         if (!guard(e)) { flash = AdminPage.notice('error', e.message, (e.details || []).map((x) => x.message).join('；')); reload(); }
       }
     };
+    const goOrphan = body.querySelector('[data-go-orphan]');
+    if (goOrphan) goOrphan.addEventListener('click', () => { state.pickup = ORPHAN; renderGroup(body, guard, d, false); body.querySelector('.shop-pickup-seg').scrollIntoView({ block: 'start' }); });
     body.querySelectorAll('input[name=pk]').forEach((r) => r.addEventListener('change', () => { state.pickup = r.value; renderGroup(body, guard, d, false); }));
     const qi = body.querySelector('[data-q]');
     if (qi) qi.addEventListener('input', () => { state.q = qi.value; renderGroup(body, guard, d, false); const n = body.querySelector('[data-q]'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });

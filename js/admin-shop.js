@@ -82,8 +82,7 @@
     if (state.ordMonth && months.indexOf(state.ordMonth) === -1) state.ordMonth = '';
     const row = (key, label, s) => `<tr class="${state.ordMonth === key ? 'is-on' : ''}${key ? '' : ' all-orders-total'}" data-ord-month="${esc(key)}" tabindex="0">
       <th>${label}</th><td>${s.n}</td><td>${num(s.total)}</td><td>${num(s.paid)}</td><td${s.total - s.paid ? ' class="all-orders-unpaid"' : ''}>${num(s.total - s.paid)}</td></tr>`;
-    const q = (state.ordQ || '').trim();
-    const list = orders.filter((o) => (!state.ordMonth || month(o) === state.ordMonth) && (!q || o.name.indexOf(q) !== -1 || o.groupName.indexOf(q) !== -1));
+    const filtered = () => { const q = (state.ordQ || '').trim(); return orders.filter((o) => (!state.ordMonth || month(o) === state.ordMonth) && (!q || o.name.indexOf(q) !== -1 || o.groupName.indexOf(q) !== -1)); };
     const where = (o) => o.method === '自取' ? `🏠 自取：${esc(o.spot)}${o.spotDate ? ' ' + esc(Fmt.shortDate(o.spotDate)) : ''}` : o.method === '配送' ? '🚚 配送' : `🌿 出攤${o.pickupDate ? '：' + esc(Fmt.shortDate(o.pickupDate)) : ''}`;
     box.innerHTML = orders.length ? `
       <div class="stock-table-wrap"><table class="stock-table all-orders-months">
@@ -91,21 +90,31 @@
         <tbody>${row('', '全部加起來', sum(orders))}${months.map((m) => row(m, `${m.slice(0, 4)}/${Number(m.slice(5))} 月`, sum(orders.filter((o) => month(o) === m)))).join('')}</tbody>
       </table></div>
       <p class="hint">金額單位：元。照下單日期分月份，不含取消的訂單。點月份＝下面只列那個月。</p>
-      <h3 class="admin-sub">${state.ordMonth ? `${Number(state.ordMonth.slice(5))} 月的訂單` : '全部訂單'}<span class="h2-sub">${list.length} 張・${money(sum(list).total)}</span></h3>
+      <h3 class="admin-sub">${state.ordMonth ? `${Number(state.ordMonth.slice(5))} 月的訂單` : '全部訂單'}<span class="h2-sub" data-ord-sum></span></h3>
       <input class="input" type="search" data-ord-q placeholder="🔍 找名字或團購" value="${esc(state.ordQ || '')}">
-      ${list.length ? `<ul class="shop-orders">${list.map((o) => `<li class="shop-order${o.picked ? ' is-picked' : ''}">
+      <div data-ord-list></div>` : '<p class="panel-empty">還沒有訂單</p>';
+    const drawList = () => { // 只畫清單和張數，輸入框不動
+      const list = filtered();
+      const sumEl = box.querySelector('[data-ord-sum]');
+      if (!sumEl) return;
+      sumEl.textContent = `${list.length} 張・${money(sum(list).total)}`;
+      box.querySelector('[data-ord-list]').innerHTML = list.length ? `<ul class="shop-orders">${list.map((o) => `<li class="shop-order${o.picked ? ' is-picked' : ''}">
         <div class="shop-order-head"><strong>${o.web ? '🌐 ' : ''}${esc(o.name)}</strong><span>${money(o.total)}</span></div>
         <p class="muted"><a href="#/admin/shop/g/${encodeURIComponent(o.groupId)}">🛒 ${esc(o.groupName)}</a>・${esc(Fmt.shortDate(o.createdAt.slice(0, 10)))} 下單</p>
         <p class="all-orders-items">${o.items.map((it) => `${it.gift ? '🎁' : ''}${esc(it.name)}×${it.qty}`).join('、')}</p>
         <p class="shop-order-where">${where(o)}・${o.pay === '轉帳' ? '轉帳' : o.pay === 'LINE Pay' ? '💚 LINE Pay' : '付現'}・${o.paid ? '<b class="all-orders-paid">已付</b>' : '<b class="all-orders-unpaid">未付</b>'}${o.picked ? '・已取貨' : ''}</p>
-      </li>`).join('')}</ul>` : '<p class="panel-empty">找不到訂單</p>'}` : '<p class="panel-empty">還沒有訂單</p>';
+      </li>`).join('')}</ul>` : '<p class="panel-empty">找不到訂單</p>';
+    };
+    drawList();
     box.querySelectorAll('[data-ord-month]').forEach((tr) => {
       const go = () => { state.ordMonth = tr.dataset.ordMonth; renderAllOrders(box, orders); };
       tr.addEventListener('click', go);
       tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') go(); });
     });
     const qi = box.querySelector('[data-ord-q]');
-    if (qi) qi.addEventListener('input', () => { state.ordQ = qi.value; const pos = qi.selectionStart; renderAllOrders(box, orders); const n = box.querySelector('[data-ord-q]'); n.focus(); n.setSelectionRange(pos, pos); });
+    // 找名字：只重畫下面的清單，輸入框不動（中文輸入法才不會被打斷）
+    if (qi) qi.addEventListener('input', (ev) => { if (ev.isComposing) return; state.ordQ = qi.value; drawList(); });
+    if (qi) qi.addEventListener('compositionend', () => { state.ordQ = qi.value; drawList(); });
   }
 
   // ---------- 列表：團購＋商品庫 ----------
@@ -963,7 +972,7 @@
     };
     const s = d.summary;
     const q = state.q.trim();
-    const list = (state.pickup === ALL ? d.orders : state.pickup === ORPHAN ? orphan : d.orders.filter((o) => bucketOf(g, o) === state.pickup)).filter((o) => !q || o.name.indexOf(q) !== -1)
+    const list = (state.pickup === ALL || q ? d.orders : state.pickup === ORPHAN ? orphan : d.orders.filter((o) => bucketOf(g, o) === state.pickup)).filter((o) => !q || o.name.indexOf(q) !== -1)
       .sort((a, b) => (a.status === '已取消') - (b.status === '已取消') || (a.picked - b.picked) || (a.name < b.name ? -1 : 1));
     body.innerHTML = `
       ${AdminPage.staleNote(stale)}
@@ -1027,12 +1036,12 @@
         <h3 class="admin-sub">✅ ${d.prep.length > 1 || g.pickups.length ? '取貨名單' : '訂單名單'}</h3>
         ${tabs ? `<div class="seg shop-pickup-seg"><label class="seg-item"><input type="radio" name="pk" value="${ALL}"${state.pickup === ALL ? ' checked' : ''}><span>📋 全部（${d.orders.filter((o) => o.status !== '已取消').length}）</span></label>${d.prep.map((p) => `<label class="seg-item"><input type="radio" name="pk" value="${esc(p.key)}"${p.key === state.pickup ? ' checked' : ''}><span>${esc(p.pickup ? Fmt.shortDate(p.pickup.date) : p.label ? p.label.replace(/^\S+ /, '') : '出攤')}</span></label>`).join('')}${orphan.length ? `<label class="seg-item seg-warn"><input type="radio" name="pk" value="${ORPHAN}"${state.pickup === ORPHAN ? ' checked' : ''}><span>⚠️ 要換場次（${orphan.length}）</span></label>` : ''}</div>` : ''}
         ${state.pickup === ORPHAN ? '<p class="hint">這些訂單選的取貨場次已經拿掉了，按「改單」幫他們換場次（或改自取、配送）。</p>' : state.pickup === ALL ? '<p class="muted">這次團購的全部訂單（取消的排最後）</p>' : d.prep.length ? `<p class="muted">${esc(bucketLabel(g, d.prep.find((p) => p.key === state.pickup) || d.prep[0]))}</p>` : ''}
-        <input class="input" type="search" data-q placeholder="🔍 找名字" value="${esc(state.q)}">
+        <input class="input" type="search" data-q placeholder="🔍 找名字（全部場次一起找）" value="${esc(state.q)}">${q ? `<p class="hint">在全部場次裡找「${esc(q)}」，清掉搜尋就回到這一場</p>` : ''}
         ${list.length ? `<ul class="shop-orders">${list.map((o) => `
           <li class="shop-order${o.status === '已取消' ? ' is-cancelled' : o.picked ? ' is-picked' : ''}">
             <div class="shop-order-head"><strong>${o.web ? '<span title="團購網頁的客人">🌐 </span>' : ''}${esc(o.name)}</strong><span>${money(o.total)}</span></div>
             <ul class="shop-order-items">${o.items.map((it) => `<li><span>${it.gift ? "🎁 " : ""}${esc(it.name)}</span><span class="shop-order-price">${it.gift ? "送的" : money(it.price)} ×${it.qty}</span></li>`).join("")}</ul>
-            ${state.pickup === ALL && pickWhere(o) ? `<p class="shop-order-where">${pickWhere(o)}</p>` : ''}
+            ${(state.pickup === ALL || q) && pickWhere(o) ? `<p class="shop-order-where">${pickWhere(o)}</p>` : ''}
             ${orderWhere(o) ? `<p class="shop-order-where">${orderWhere(o)}</p>` : ''}
             ${(o.discounts || []).length ? `<p class="shop-order-promo">${o.discounts.map((x) => x.code ? `🎟️ ${esc(x.code)}・${esc(x.name)}${x.discount ? ' －' + money(x.discount) : ''}` : `🏷️ ${esc(x.name)} －${money(x.discount)}`).join('、')}</p>` : ''}
             <p class="muted">${o.pay === '轉帳' ? `轉帳${o.last5 ? '・' + (o.transferDate ? esc(Fmt.shortDate(o.transferDate)) + ' ' : '') + '末五碼 ' + esc(o.last5) : '・還沒填末五碼'}` : o.pay === 'LINE Pay' ? '💚 LINE Pay' : o.method === '配送' ? '貨到付現' : '取貨付現'}${o.note ? '・' + esc(o.note) : ''}${o.status === '已取消' ? '・已取消' : ''}</p>
@@ -1043,7 +1052,7 @@
               <label class="check"><input type="checkbox" data-paid="${esc(o.id)}"${o.paid ? ' checked' : ''}${edit ? '' : ' disabled'}> 已付款</label>
               ${edit ? `<button type="button" class="btn btn-small" data-edit-order="${esc(o.id)}">改單</button><button type="button" class="btn btn-small" data-note="${esc(o.id)}">備註</button><button type="button" class="btn btn-small btn-quiet-danger" data-cancel="${esc(o.id)}">取消</button>` : ''}
             </div>`}
-          </li>`).join('')}</ul>` : '<p class="panel-empty">這一場還沒有訂單</p>'}
+          </li>`).join('')}</ul>` : (q ? '<p class="panel-empty">全部場次都找不到這個名字</p>' : '<p class="panel-empty">這一場還沒有訂單</p>')}
         ${d.prep.length && state.pickup !== ORPHAN && state.pickup !== ALL ? `<button type="button" class="btn btn-small" data-copy-pick>📋 複製${d.prep.length > 1 || g.pickups.length ? '這一區的取貨名單' : '訂單名單'}</button>` : ''}
         ${orphan.length && state.pickup !== ORPHAN ? `<div class="notice notice-error shop-orphan"><p>有 ${orphan.length} 張訂單的取貨場次已經拿掉了，不在上面任何一場裡。</p><button type="button" class="btn btn-small" data-go-orphan>⚠️ 看要換場次的訂單</button></div>` : ''}
       </section>`}`;
@@ -1061,7 +1070,10 @@
     if (goOrphan) goOrphan.addEventListener('click', () => { state.pickup = ORPHAN; renderGroup(body, guard, d, false); body.querySelector('.shop-pickup-seg').scrollIntoView({ block: 'start' }); });
     body.querySelectorAll('input[name=pk]').forEach((r) => r.addEventListener('change', () => { state.pickup = r.value; renderGroup(body, guard, d, false); }));
     const qi = body.querySelector('[data-q]');
-    if (qi) qi.addEventListener('input', () => { state.q = qi.value; renderGroup(body, guard, d, false); const n = body.querySelector('[data-q]'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
+    // 找名字：中文輸入法選字中不重畫（2026/11/30，重畫會打斷注音）
+    const runQ = () => { state.q = qi.value; renderGroup(body, guard, d, false); const n = body.querySelector('[data-q]'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+    let qt = 0;
+    if (qi) { qi.addEventListener('input', (ev) => { clearTimeout(qt); if (!ev.isComposing) qt = setTimeout(runQ, 300); }); qi.addEventListener('compositionend', () => { clearTimeout(qt); qt = setTimeout(runQ, 50); }); }
     const cprep = body.querySelector('[data-copy-prep]');
     if (cprep) cprep.addEventListener('click', (ev) => copy(prepText(d), ev.target));
     const cp = body.querySelector('[data-copy-pick]');

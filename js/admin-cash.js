@@ -92,6 +92,7 @@
       <label class="form-row cash-where"><span>場次</span><select class="input" data-where>${opts}<option value="-"${d.where.id ? '' : ' selected'}>其他（不是出攤，今天）</option></select></label>
       ${d.where.date > d.today ? `<p class="hint">⏳ 這場還沒到（${esc(Fmt.shortDate(d.where.date))}），賣的會記在那天。試賣完記得「取消這筆」。</p>` : ''}
       <p class="cash-sum">這場收了 <b>${sum.n}</b> 筆・<b>${money(sum.total)}</b>${sum.n ? `<small>${PAYS.filter(([v]) => sum[v]).map(([v, l]) => `${l} ${money(sum[v])}`).join('・')}</small>` : ''}</p>
+      <button type="button" class="btn btn-block cash-close-btn" data-close-day>🏁 結束營業（看這場的營業額、下載 Excel）</button>
       ${edit ? `
       <input class="input cash-q" type="search" data-q placeholder="🔍 找商品（名稱、編號）" value="${esc(q)}">
       <div class="cash-grid" data-grid></div>
@@ -106,6 +107,7 @@
       </li>`).join('')}</ul>` : '<p class="panel-empty">這場還沒有收銀。</p>'}`;
 
     body.querySelector('[data-where]').addEventListener('change', (ev) => { location.hash = hashOf(ev.target.value === '-' ? '' : ev.target.value); });
+    body.querySelector('[data-close-day]').addEventListener('click', () => { closeDay(body, guard, d); window.scrollTo(0, 0); });
     const reload = async (msg) => {
       Busy.show('更新中⋯');
       try { d = await Api.admin('adminShopCash', { dutyId: d.where.id }, true); Busy.hide(); render(body, guard, d, msg); } catch (e) { Busy.hide(); guard(e, body); }
@@ -277,6 +279,74 @@
     };
     drawGrid();
     drawCart();
+  }
+
+  // ---------- 🏁 結束營業（2026/12/6）：這場的日結＋下載 Excel ----------
+
+  /** 這場賣的加起來：付款方式、每樣商品、每一筆 */
+  function daySummary(d) {
+    const sales = d.sales.slice().sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)); // 早的在前
+    const pays = PAYS.map(([v, l]) => { const list = sales.filter((o) => o.pay === v); return { v, l, n: list.length, total: list.reduce((s, o) => s + o.total, 0) }; });
+    const byName = {};
+    let off = 0;
+    sales.forEach((o) => {
+      o.discounts.forEach((x) => { off += Number(x.discount) || 0; });
+      o.items.filter((it) => !it.gift).forEach((it) => {
+        const k = it.name;
+        if (!byName[k]) byName[k] = { name: k, qty: 0, amount: 0 };
+        byName[k].qty += it.qty;
+        byName[k].amount += it.qty * it.price - (Number(it.discount) || 0);
+      });
+    });
+    const items = Object.values(byName).sort((a, b) => b.amount - a.amount || b.qty - a.qty);
+    return { sales, pays, items, off, total: sales.reduce((s, o) => s + o.total, 0), qty: items.reduce((s, x) => s + x.qty, 0) };
+  }
+
+  function closeDay(body, guard, d) {
+    const s = daySummary(d);
+    const time = (o) => String(o.createdAt).slice(11, 16);
+    const itemsOf = (o) => o.items.map((it) => `${it.name}×${it.qty}`).join('、');
+    body.innerHTML = `
+      <button type="button" class="btn back-btn" data-back>‹ 回收銀</button>
+      <h2>🏁 結束營業</h2>
+      <dl class="detail-info">
+        <div><dt>日期</dt><dd>${esc(Fmt.rocDate(d.where.date))}</dd></div>
+        <div><dt>場次</dt><dd>${esc(d.where.label)}</dd></div>
+      </dl>
+      <div class="cash-day">
+        <p class="cash-day-total"><span>營業額</span><b>${money(s.total)}</b></p>
+        <p class="muted">共 ${s.sales.length} 筆・${s.qty} 件${s.off ? `・優惠和折扣少收 ${money(s.off)}` : ''}</p>
+        <table class="stock-table cash-day-pay"><tbody>${s.pays.map((p) => `<tr><th>${p.l}</th><td>${p.n} 筆</td><td>${money(p.total)}</td></tr>`).join('')}</tbody></table>
+        <p class="hint">付現＝錢箱裡應該多出來的現金（不含找零金）。LINE Pay、轉帳請對一下有沒有收到。</p>
+      </div>
+      <h3 class="admin-sub">每樣商品</h3>
+      ${s.items.length ? `<div class="stock-table-wrap"><table class="stock-table cash-day-items">
+        <thead><tr><th>商品</th><th>數量</th><th>金額</th></tr></thead>
+        <tbody>${s.items.map((x) => `<tr><td class="name">${esc(x.name)}</td><td>${x.qty}</td><td>${money(x.amount)}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><th>合計</th><td>${s.qty}</td><td>${money(s.total)}</td></tr></tfoot>
+      </table></div>` : '<p class="panel-empty">這場還沒有收銀。</p>'}
+      <h3 class="admin-sub">每一筆</h3>
+      ${s.sales.length ? `<div class="stock-table-wrap"><table class="stock-table cash-day-sales">
+        <thead><tr><th>時間</th><th>名字</th><th>品項</th><th>付款</th><th>金額</th></tr></thead>
+        <tbody>${s.sales.map((o) => `<tr><td>${esc(time(o))}</td><td>${esc(o.name)}</td><td class="name">${esc(itemsOf(o))}</td><td>${payLabel(o.pay)}</td><td>${money(o.total)}</td></tr>`).join('')}</tbody>
+      </table></div>` : ''}
+      <div class="admin-actions">
+        <button type="button" class="btn btn-primary" data-csv>⬇️ 下載 Excel</button>
+        ${d.where.id ? `<a class="btn" href="#/admin/shop/stall/${encodeURIComponent(d.where.id)}">📋 出攤銷售統計（盤點）</a>` : ''}
+      </div>
+      <p class="hint">只是看和下載，不會鎖住；回收銀還可以繼續賣、改。Excel 檔是 CSV 格式，用 Excel 直接打得開。</p>`;
+    body.querySelector('[data-back]').addEventListener('click', () => { render(body, guard, d, ''); window.scrollTo(0, 0); });
+    body.querySelector('[data-csv]').addEventListener('click', () => {
+      const rows = [
+        ['【植素園】現場收銀日結'], ['日期', d.where.date], ['場次', d.where.label], [],
+        ['營業額', s.total], ['筆數', s.sales.length], ['件數', s.qty], ['優惠和折扣少收', s.off], [],
+        ['付款方式', '筆數', '金額'], ...s.pays.map((p) => [p.l.replace(/^\S+\s/, ''), p.n, p.total]), [],
+        ['商品', '數量', '金額'], ...s.items.map((x) => [x.name, x.qty, x.amount]), ['合計', s.qty, s.total], [],
+        ['時間', '名字', '品項', '付款', '金額', '優惠折扣', '備註'],
+        ...s.sales.map((o) => [time(o), o.name, itemsOf(o), payLabel(o.pay).replace(/^\S+\s/, ''), o.total, o.discounts.map((x) => `${x.name} -${x.discount}`).join('、'), o.note || ''])
+      ];
+      AdminStock.downloadCsv(`現場收銀日結_${d.where.date}.csv`, rows);
+    });
   }
 
   window.AdminCash = { show };

@@ -3088,3 +3088,14 @@ span.shop-thumb { cursor: default; }
 .cash-bar .btn { background: var(--paper); color: var(--teal); border-color: var(--paper); }
 .shop-order.is-editing { outline: 2px solid var(--teal); }
 .cash-q { width: 100%; }
+/* 🏁 結束營業（2026/12/6） */
+.cash-close-btn { margin: 0 0 14px; font-weight: 700; }
+.cash-day { padding: 12px; border: 2px solid var(--teal); border-radius: var(--radius); background: var(--card); margin: 10px 0 14px; }
+.cash-day-total { display: flex; justify-content: space-between; align-items: baseline; margin: 0; font-size: 1.15rem; }
+.cash-day-total b { font-size: 1.8rem; color: var(--teal); }
+.cash-day-pay { width: 100%; margin: 8px 0 4px; }
+.cash-day-pay td, .cash-day-items td, .cash-day-items tfoot th, .cash-day-sales td:last-child { text-align: right; white-space: nowrap; }
+.cash-day-items, .cash-day-sales { width: 100%; }
+.cash-day-items .name, .cash-day-sales .name { white-space: normal; text-align: left; }
+.cash-day-items tfoot th, .cash-day-items tfoot td { font-weight: 700; }
+.cash-day-sales { font-size: .85rem; } .cash-day-sales th, .cash-day-sales td { padding: 6px 4px; }

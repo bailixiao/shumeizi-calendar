@@ -18,6 +18,9 @@
   const newCart = (dutyId) => ({ dutyId, lines: [], pay: '現場', discount: '', name: '', note: '', editing: null });
   let members = null; // 成員名單（名字提示）
   let q = ''; // 找商品
+  // 收銀方式（2026/12/6）：cart＝一筆一筆結帳、quick＝⚡ 只記數量（點品項按數量就記，照原價）；記在這台裝置
+  let mode = (() => { try { return localStorage.getItem('cashMode') === 'quick' ? 'quick' : 'cart'; } catch (e) { return 'cart'; } })();
+  let quickPay = '現場'; // 只記數量的付款方式（切一次，之後都照它）
 
   // ---------- 買多優惠（和 js/shop.js、apps-script/Promo.gs 同一個算法；存檔以伺服器為準） ----------
   function promoBest(prices, tiers) {
@@ -77,6 +80,7 @@
 
   function render(body, guard, d, flash) {
     const edit = canEdit();
+    const quickOn = () => mode === 'quick' && !cart.editing; // 改單時照一筆一筆結帳的畫面
     const prod = (id) => d.products.find((p) => p.id === id);
     const priceOf = (p, option) => { if (!option) return p.price; const o = (p.options || []).find((x) => x.name === option); return o ? o.price : p.price; };
     const leftOf = (p, option) => { if (!p.options) return p.left; const o = p.options.find((x) => x.name === option); return o ? o.left : 0; };
@@ -94,13 +98,17 @@
       <p class="cash-sum">這場收了 <b>${sum.n}</b> 筆・<b>${money(sum.total)}</b>${sum.n ? `<small>${PAYS.filter(([v]) => sum[v]).map(([v, l]) => `${l} ${money(sum[v])}`).join('・')}</small>` : ''}</p>
       <button type="button" class="btn btn-block cash-close-btn" data-close-day>🏁 結束營業（看這場的營業額、下載 Excel）</button>
       ${edit ? `
+      <div class="seg cash-mode">${[['cart', '🛒 一筆一筆結帳'], ['quick', '⚡ 只記數量']].map(([v, l]) => `<label class="seg-item"><input type="radio" name="cashmode" value="${v}"${quickOn() === (v === 'quick') ? ' checked' : ''}${cart.editing ? ' disabled' : ''}><span>${l}</span></label>`).join('')}</div>
+      ${quickOn() ? `<div class="cash-quick">
+        <div class="form-row"><span>付款（之後記的都算這個）</span><div class="seg">${PAYS.map(([v, l]) => `<label class="seg-item"><input type="radio" name="quickpay" value="${v}"${quickPay === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
+        <p class="hint">點商品 → 按數量，馬上記下來（照原價，不算買多優惠）。記錯了在下面「這場賣的」按「取消這筆」。</p></div>` : ''}
       <input class="input cash-q" type="search" data-q placeholder="🔍 找商品（名稱、編號）" value="${esc(q)}">
       <div class="cash-grid" data-grid></div>
-      <section class="cash-cart" data-cart></section>
+      <section class="cash-cart" data-cart${quickOn() ? ' hidden' : ''}></section>
       <div class="cash-bar" data-bar></div>` : '<p class="hint">唯讀帳號只能看。</p>'}
       <h3 class="admin-sub">這場賣的</h3>
       ${d.sales.length ? `<ul class="shop-orders">${d.sales.map((o) => `<li class="shop-order${cart.editing === o.id ? ' is-editing' : ''}">
-        <div class="shop-order-head"><strong>${esc(o.name)}</strong><span>${money(o.total)}</span></div>
+        <div class="shop-order-head"><strong>${o.quick ? '⚡ ' : ''}${esc(o.name)}</strong><span>${money(o.total)}</span></div>
         <p class="muted">${esc(String(o.createdAt).slice(11, 16))}・${payLabel(o.pay)}${o.note ? '・' + esc(o.note) : ''}</p>
         <p class="all-orders-items">${o.items.map((it) => `${esc(it.name)}×${it.qty}`).join('、')}${o.discounts.length ? `<small>（${o.discounts.map((x) => `${esc(x.name)} −${x.discount}`).join('、')}）</small>` : ''}</p>
         ${edit ? `<div class="admin-actions"><button type="button" class="btn btn-small" data-edit="${esc(o.id)}">✏️ 改</button><button type="button" class="btn btn-small btn-quiet-danger" data-cancel="${esc(o.id)}">取消這筆</button></div>` : ''}
@@ -114,7 +122,7 @@
     };
     body.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
       const o = d.sales.find((x) => x.id === b.dataset.edit);
-      cart = Object.assign(newCart(cart.dutyId), { editing: o.id, pay: o.pay, name: o.name === '現場客人' ? '' : o.name, note: o.note || '',
+      cart = Object.assign(newCart(cart.dutyId), { editing: o.id, quick: !!o.quick, pay: o.pay, name: o.name === '現場客人' ? '' : o.name, note: o.note || '',
         discount: String((o.discounts.find((x) => x.id === 'cash') || {}).discount || ''),
         lines: o.items.filter((it) => !it.gift).map((it) => ({ id: it.id, option: it.option || '', qty: it.qty })) });
       render(body, guard, d, '');
@@ -157,11 +165,52 @@
       if (l) l.qty = Math.min(l.qty + 1, 99); else cart.lines.push({ id, option, qty: 1 });
       drawGrid(); drawCart();
     };
+    body.querySelectorAll('input[name=cashmode]').forEach((r) => r.addEventListener('change', () => {
+      mode = r.value;
+      try { localStorage.setItem('cashMode', mode); } catch (e) { /* 存不了就算了 */ }
+      render(body, guard, d, '');
+    }));
+    body.querySelectorAll('input[name=quickpay]').forEach((r) => r.addEventListener('change', () => { quickPay = r.value; }));
+    // ⚡ 只記數量：按數量就存
+    const quickSave = async (p, option, n) => {
+      Busy.show('記下來⋯');
+      try {
+        const res = await Api.admin('adminShopCashSave', { dutyId: d.where.id, items: [{ id: p.id, option, qty: n }], pay: quickPay, quick: true });
+        Busy.hide();
+        AdminPage.clearMemo();
+        const o = res.order;
+        await reload(AdminPage.notice(res.warnings.length ? 'error' : 'success', `⚡ 記下了：${esc(o.items[0].name)}×${n}・${money(o.total)}（${payLabel(o.pay)}）`, res.warnings.length ? res.warnings.map(esc).join('；') : '記錯了在下面「這場賣的」按「取消這筆」。'));
+      } catch (e) {
+        Busy.hide();
+        if (!guard(e)) alert((e.message || '沒有記下來') + (e.details ? '\n' + e.details.map((x) => x.message).join('\n') : ''));
+      }
+    };
+    const quickQty = (p, option) => {
+      const price = priceOf(p, option);
+      const m = Modal.open(`
+        <div class="modal-form">
+          <h2 class="modal-title">${esc(p.name)}${option ? '（' + esc(option) + '）' : ''}</h2>
+          <p class="modal-note">${money(price)}・剩 ${leftOf(p, option)}・${payLabel(quickPay)}</p>
+          <div class="cash-nums">${Array.from({ length: 12 }, (x, i) => `<button type="button" class="btn cash-num" data-n="${i + 1}">${i + 1}</button>`).join('')}</div>
+          <label class="form-row"><span>其他數量</span><input class="input" inputmode="numeric" maxlength="2" data-other></label>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-block btn-primary" data-other-go>記下</button>
+            <button type="button" class="btn btn-block" data-close>返回</button>
+          </div>
+        </div>`);
+      m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
+      m.el.querySelectorAll('[data-n]').forEach((x) => x.addEventListener('click', () => { m.close(); quickSave(p, option, Number(x.dataset.n)); }));
+      m.el.querySelector('[data-other-go]').addEventListener('click', () => {
+        const n = Number(m.el.querySelector('[data-other]').value);
+        if (!Number.isInteger(n) || n <= 0) { m.el.querySelector('[data-other]').focus(); return; }
+        m.close(); quickSave(p, option, n);
+      });
+    };
     grid.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-add]');
       if (!b) return;
       const p = prod(b.dataset.add);
-      if (!p.options) { add(p.id, ''); return; }
+      if (!p.options) { if (quickOn()) quickQty(p, ''); else add(p.id, ''); return; }
       // 有規格：選一個
       const m = Modal.open(`
         <div class="modal-form">
@@ -170,7 +219,7 @@
           <div class="modal-actions"><button type="button" class="btn btn-block" data-close>返回</button></div>
         </div>`);
       m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
-      m.el.querySelectorAll('[data-opt]').forEach((x) => x.addEventListener('click', () => { m.close(); add(p.id, x.dataset.opt); }));
+      m.el.querySelectorAll('[data-opt]').forEach((x) => x.addEventListener('click', () => { m.close(); if (quickOn()) quickQty(p, x.dataset.opt); else add(p.id, x.dataset.opt); }));
     });
     const qi = body.querySelector('[data-q]');
     qi.addEventListener('input', (ev) => { if (ev.isComposing) return; q = qi.value; drawGrid(); });
@@ -187,7 +236,7 @@
     };
     const drawBar = () => {
       const c = calc();
-      bar.hidden = !c.count;
+      bar.hidden = !c.count || quickOn();
       bar.innerHTML = `<span>${cart.editing ? '✏️ 改這筆・' : ''}${c.count} 件・<b>${money(c.total)}</b></span><button type="button" class="btn btn-primary btn-small" data-go-cart>結帳 ↓</button>`;
       bar.querySelector('[data-go-cart]').addEventListener('click', () => box.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     };
@@ -259,7 +308,7 @@
         if (!now.lines.length) { err.textContent = '請至少選一樣商品'; err.hidden = false; return; }
         Busy.show(cart.editing ? '存檔中⋯' : '賣出中⋯');
         try {
-          const res = await Api.admin('adminShopCashSave', { dutyId: d.where.id, orderId: cart.editing || '', name: cart.name.trim(), items: cart.lines, pay: cart.pay, discount: cart.discount, note: cart.note });
+          const res = await Api.admin('adminShopCashSave', { dutyId: d.where.id, orderId: cart.editing || '', quick: !!cart.quick, name: cart.name.trim(), items: cart.lines, pay: cart.pay, discount: cart.discount, note: cart.note });
           Busy.hide();
           AdminPage.clearMemo();
           cart = newCart(cart.dutyId);

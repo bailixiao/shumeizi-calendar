@@ -1145,3 +1145,16 @@ test('🧾 現場收銀：其他（不是出攤）＝今天；唯讀不能賣', 
   assert.equal(ok(call('adminShopCash', { dutyId: '' })).sales.length, 1);
   assert.equal(env.post({ action: 'adminShopCashSave', dutyId: '', items: [{ id: tofu.id, qty: 1 }], pay: '現場' }).ok, false);
 });
+
+test('⚡ 只記數量：照原價、不算買多優惠，標 quick；一筆一筆結帳照樣算優惠（2026/12/6）', () => {
+  const { call, ok, tofu } = setup();
+  ok(call('adminShopSavePromo', { promo: { name: '', productIds: [tofu.id], tiers: [{ qty: 2, price: 100 }], active: true } }));
+  const cartSale = ok(call('adminShopCashSave', { dutyId: '', items: [{ id: tofu.id, qty: 2 }], pay: '現場' })).order;
+  assert.equal(cartSale.total, 100, '一筆一筆結帳算優惠');
+  const q = ok(call('adminShopCashSave', { dutyId: '', items: [{ id: tofu.id, qty: 2 }], pay: 'LINE Pay', quick: true })).order;
+  assert.deepEqual([q.total, q.quick, q.name, q.pay], [120, true, '現場客人', 'LINE Pay']);
+  // 改「只記數量」那筆還是照原價
+  assert.equal(ok(call('adminShopCashSave', { dutyId: '', orderId: q.id, items: [{ id: tofu.id, qty: 4 }], pay: 'LINE Pay' })).order.total, 240);
+  const sales = ok(call('adminShopCash', { dutyId: '' })).sales;
+  assert.deepEqual(sales.map((o) => o.quick).sort(), [false, true]);
+});

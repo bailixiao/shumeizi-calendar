@@ -7,6 +7,7 @@
  */
 
 var CASH_SOURCE = '現場收銀';
+var CASH_SOURCE_QUICK = '現場收銀（只記數量）'; // ⚡ 只記數量（2026/12/6）：點品項按數量就記，照原價、不算優惠
 var CASH_METHOD = '現場';
 var CASH_PAY = ['現場', 'LINE Pay', '轉帳']; // 現場＝付現
 
@@ -61,7 +62,7 @@ function adminShopCash_(body) {
       left: opt ? null : avail[o.id] || 0
     };
   }).sort(function (a, b) { return String(a.code).localeCompare(String(b.code), 'zh-Hant', { numeric: true }) || a.order - b.order; });
-  var sales = cashOrdersOf_(readTable_(SHEETS.SHOP_ORDERS), where).map(function (o) { return shopOrderOut_(o, null, false, false); });
+  var sales = cashOrdersOf_(readTable_(SHEETS.SHOP_ORDERS), where).map(function (o) { var out = shopOrderOut_(o, null, false, false); out.quick = o['來源'] === CASH_SOURCE_QUICK; return out; });
   return { duties: duties, today: today, where: where, products: products, promos: promosForItems_(products), sales: sales };
 }
 
@@ -107,7 +108,8 @@ function adminShopCashSave_(body) {
     });
     if (!lines.length && !errors.length) errors.push({ message: '請至少選一樣商品' });
     if (errors.length) throw new ApiError_('VALIDATION', '沒有存檔', errors);
-    var promo = promoApply_(lines, activePromos_());
+    var quick = existing ? existing['來源'] === CASH_SOURCE_QUICK : !!body.quick; // ⚡ 只記數量：照原價
+    var promo = promoApply_(lines, quick ? [] : activePromos_());
     var total = promo.total;
     if (discount > total) throw new ApiError_('VALIDATION', '沒有存檔', [{ message: '現場折扣不能比要收的錢多' }]);
     if (discount) { // 分攤到每一行（照扣完優惠的金額比例，零頭給金額大的）
@@ -142,7 +144,7 @@ function adminShopCashSave_(body) {
     } else {
       row = Object.assign({
         '訂單ID': newId_('O'), '團購ID': '', '取貨活動ID': where.id, '取貨日期': where.date, '末五碼': '', '已付款': '是', '已取貨': '是', '已確認': '是',
-        '狀態': '有效', '建立時間': where.date + now.slice(10), '來源': CASH_SOURCE, '手機': '', '領貨方式': CASH_METHOD
+        '狀態': '有效', '建立時間': where.date + now.slice(10), '來源': quick ? CASH_SOURCE_QUICK : CASH_SOURCE, '手機': '', '領貨方式': CASH_METHOD
       }, values);
       appendRows_(SHEETS.SHOP_ORDERS, [row]);
       writeDutyLog_('現場收銀', summary + adminTag_());
@@ -151,6 +153,8 @@ function adminShopCashSave_(body) {
     ledgerSyncOrder_(row);
     SpreadsheetApp.flush();
     invalidateTable_(SHEETS.SHOP_ORDERS);
-    return { order: shopOrderOut_(row, null, false, false), warnings: warnings, updated: !!existing };
+    var out = shopOrderOut_(row, null, false, false);
+    out.quick = quick;
+    return { order: out, warnings: warnings, updated: !!existing };
   });
 }

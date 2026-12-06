@@ -3099,3 +3099,9 @@ span.shop-thumb { cursor: default; }
 .cash-day-items .name, .cash-day-sales .name { white-space: normal; text-align: left; }
 .cash-day-items tfoot th, .cash-day-items tfoot td { font-weight: 700; }
 .cash-day-sales { font-size: .85rem; } .cash-day-sales th, .cash-day-sales td { padding: 6px 4px; }
+/* ⚡ 只記數量（2026/12/6） */
+.cash-mode { margin: 0 0 10px; }
+.cash-quick { padding: 10px 12px; margin: 0 0 10px; border-radius: var(--radius); background: var(--ok-soft); }
+.cash-quick .hint { margin: 6px 0 0; }
+.cash-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
+.cash-num { min-height: 56px; font-size: 1.4rem; font-weight: 800; padding: 0; }

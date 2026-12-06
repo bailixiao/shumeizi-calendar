@@ -63,10 +63,10 @@
       body.innerHTML = `
         ${back}
         <h2>🧾 現場收銀</h2>
-        <p class="hint">今天沒有植素園出攤。選一場（前 30 天到今天的活動，可以補記以前的），或「其他」：</p>
+        <p class="hint">今天沒有植素園出攤。選一場（前 30 天到之後 14 天的活動：可以補記以前的、先試賣還沒到的），或「其他」：</p>
         <ul class="shop-group-list">${d.duties.map((x) => `<li><a class="shop-group-card" href="${hashOf(x.id)}">
           <span class="shop-group-name">${esc(Fmt.shortDate(x.date))} ${esc(x.name)}</span>
-          <span class="shop-group-meta">${esc(Fmt.catLabel(x.category))}${x.location ? '・' + esc(x.location) : ''}</span></a></li>`).join('')}
+          <span class="shop-group-meta">${esc(Fmt.catLabel(x.category))}${x.location ? '・' + esc(x.location) : ''}${x.date > d.today ? '・還沒到' : ''}</span></a></li>`).join('')}
           <li><a class="shop-group-card" href="${hashOf('')}"><span class="shop-group-name">其他（不是出攤）</span><span class="shop-group-meta">日期＝今天</span></a></li></ul>`;
       return;
     }
@@ -84,12 +84,13 @@
     const sum = { n: d.sales.length, total: 0 };
     PAYS.forEach(([v]) => { sum[v] = 0; });
     d.sales.forEach((o) => { sum.total += o.total; sum[o.pay] = (sum[o.pay] || 0) + o.total; });
-    const opts = d.duties.map((x) => `<option value="${esc(x.id)}"${x.id === d.where.id ? ' selected' : ''}>${esc(Fmt.shortDate(x.date))} ${esc(x.location ? x.location + ' ' : '')}${esc(x.name)}</option>`).join('');
+    const opts = d.duties.map((x) => `<option value="${esc(x.id)}"${x.id === d.where.id ? ' selected' : ''}>${esc(Fmt.shortDate(x.date))} ${esc(x.location ? x.location + ' ' : '')}${esc(x.name)}${x.date > d.today ? '（還沒到）' : ''}</option>`).join('');
     body.innerHTML = `
       ${back}
       <h2>🧾 現場收銀</h2>
       ${flash || ''}
       <label class="form-row cash-where"><span>場次</span><select class="input" data-where>${opts}<option value="-"${d.where.id ? '' : ' selected'}>其他（不是出攤，今天）</option></select></label>
+      ${d.where.date > d.today ? `<p class="hint">⏳ 這場還沒到（${esc(Fmt.shortDate(d.where.date))}），賣的會記在那天。試賣完記得「取消這筆」。</p>` : ''}
       <p class="cash-sum">這場收了 <b>${sum.n}</b> 筆・<b>${money(sum.total)}</b>${sum.n ? `<small>${PAYS.filter(([v]) => sum[v]).map(([v, l]) => `${l} ${money(sum[v])}`).join('・')}</small>` : ''}</p>
       ${edit ? `
       <input class="input cash-q" type="search" data-q placeholder="🔍 找商品（名稱、編號）" value="${esc(q)}">

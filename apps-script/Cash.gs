@@ -14,10 +14,13 @@ function cashIsOrder_(o) {
   return o['領貨方式'] === CASH_METHOD;
 }
 
-/** 可以選的場次：前 30 天到今天的活動，植素園的在前，同類新的在前 */
+var CASH_AHEAD_DAYS = 14; // 還沒到的場次也列（2026/12/6，使用者要先試賣；賣的記在那天）
+
+/** 可以選的場次：前 30 天到之後 14 天的活動，植素園的在前，同類新的在前 */
 function cashDuties_(today) {
   var from = addDaysStr_(today, -30);
-  return readTableCached_(SHEETS.DUTIES).filter(function (d) { return d['勤務ID'] && d['開始日'] >= from && d['開始日'] <= today; })
+  var to = addDaysStr_(today, CASH_AHEAD_DAYS);
+  return readTableCached_(SHEETS.DUTIES).filter(function (d) { return d['勤務ID'] && d['開始日'] >= from && d['開始日'] <= to; })
     .map(function (d) { return { id: d['勤務ID'], name: d['名稱'], date: d['開始日'], startTime: d['開始時間'] || '', location: d['地點'] || '', category: dutyCategory_(d) }; })
     .sort(function (x, y) { return ((y.category === '植素') - (x.category === '植素')) || (x.date < y.date ? 1 : x.date > y.date ? -1 : 0); });
 }
@@ -27,7 +30,7 @@ function cashWhere_(dutyId, today) {
   if (!dutyId) return { id: '', date: today, label: '其他（不是出攤）' };
   var d = findById_(readTableCached_(SHEETS.DUTIES), '勤務ID', dutyId);
   if (!d) throw new ApiError_('NOT_FOUND', '找不到這場活動');
-  if (d['開始日'] > today) throw new ApiError_('VALIDATION', '這場還沒到，不能收銀');
+  if (d['開始日'] > addDaysStr_(today, CASH_AHEAD_DAYS)) throw new ApiError_('VALIDATION', '這場還太遠，' + CASH_AHEAD_DAYS + ' 天內的才能收銀');
   return { id: d['勤務ID'], date: d['開始日'], label: shopMd_(d['開始日']) + ' ' + (d['地點'] ? d['地點'] + ' ' : '') + d['名稱'] };
 }
 

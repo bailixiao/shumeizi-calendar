@@ -116,7 +116,7 @@ window.AdminStock = (function () {
       const calc = d.rows.map((r, i) => {
         const on = Number(st[i].onsite) || 0;
         const price = Number(st[i].price) || 0;
-        return { expected: r.before - r.pre - on, revenue: (r.revenue - r.onsite * r.price) + on * price, on };
+        return { expected: r.before - r.pre - (r.cash || 0) - on, revenue: (r.revenue - r.onsite * r.price) + on * price, on };
       });
       body.innerHTML = `
         ${back}
@@ -129,10 +129,10 @@ window.AdminStock = (function () {
         </dl>
         <form class="stall-form" novalidate>
           <div class="stock-table-wrap stock-freeze-wrap"><table class="stock-table stall-table stock-freeze">
-            <thead><tr><th rowspan="2">代號</th><th rowspan="2">品名</th><th rowspan="2">售前<br>數量</th><th colspan="2">銷售數量</th><th rowspan="2">單價</th><th rowspan="2">營業額</th><th rowspan="2">售後<br>應有</th><th rowspan="2">售後<br>實際</th><th rowspan="2">備註</th></tr>
-              <tr><th>預購</th><th>現場</th></tr></thead>
+            <thead><tr><th rowspan="2">代號</th><th rowspan="2">品名</th><th rowspan="2">售前<br>數量</th><th colspan="3">銷售數量</th><th rowspan="2">單價</th><th rowspan="2">營業額</th><th rowspan="2">售後<br>應有</th><th rowspan="2">售後<br>實際</th><th rowspan="2">備註</th></tr>
+              <tr><th>預購</th><th>收銀</th><th>現場</th></tr></thead>
             <tbody>${d.rows.map((r, i) => `<tr>
-              <td>${esc(r.code)}</td><td class="name">${esc(r.name)}</td><td class="num">${r.before}</td><td class="num">${r.pre || ''}</td>
+              <td>${esc(r.code)}</td><td class="name">${esc(r.name)}</td><td class="num">${r.before}</td><td class="num">${r.pre || ''}</td><td class="num">${r.cash || ''}</td>
               <td><input class="input stall-in" inputmode="numeric" data-k="onsite" data-i="${i}" value="${esc(st[i].onsite)}"${edit ? '' : ' disabled'}></td>
               <td><input class="input stall-in" inputmode="numeric" data-k="price" data-i="${i}" value="${esc(st[i].price)}"${edit ? '' : ' disabled'}></td>
               <td class="num" data-rev="${i}">${money(calc[i].revenue)}</td>
@@ -140,11 +140,11 @@ window.AdminStock = (function () {
               <td><input class="input stall-in${st[i].actual !== '' && Number(st[i].actual) !== calc[i].expected ? ' is-diff' : ''}" inputmode="numeric" data-k="actual" data-i="${i}" value="${esc(st[i].actual)}" placeholder="點完填"${edit ? '' : ' disabled'}></td>
               <td><input class="input stall-note" data-k="note" data-i="${i}" maxlength="100" value="${esc(st[i].note)}"${edit ? '' : ' disabled'}></td>
             </tr>`).join('')}</tbody>
-            <tfoot><tr><td></td><td>合計</td><td></td><td class="num">${d.total.pre}</td><td class="num" data-tot-on>${calc.reduce((n, c) => n + c.on, 0)}</td><td></td><td class="num" data-tot-rev>${money(calc.reduce((n, c) => n + c.revenue, 0))}</td><td colspan="3"></td></tr></tfoot>
+            <tfoot><tr><td></td><td>合計</td><td></td><td class="num">${d.total.pre}</td><td class="num">${d.total.cash || 0}</td><td class="num" data-tot-on>${calc.reduce((n, c) => n + c.on, 0)}</td><td></td><td class="num" data-tot-rev>${money(calc.reduce((n, c) => n + c.revenue, 0))}</td><td colspan="3"></td></tr></tfoot>
           </table></div>
-          <p class="hint">預購＝這場取貨、已打勾「已取貨」的團購訂單（自動帶入）。現場＝這次現場賣幾個。「售後實際」是收攤時點的數量：和應有不一樣，存檔時會自動記盤盈或盤虧；空白＝不盤點。同一場再存一次，會把上次的現場、盤點換掉。</p>
+          <p class="hint">預購＝這場取貨的團購訂單（自動帶入）。收銀＝用「🧾 現場收銀」一筆一筆記的（自動帶入，要改到收銀改）。現場＝沒有用收銀記、另外現場賣的。「售後實際」是收攤時點的數量：和應有不一樣，存檔時會自動記盤盈或盤虧；空白＝不盤點。同一場再存一次，會把上次的現場、盤點換掉。</p>
           ${edit ? '<div class="admin-actions"><button type="submit" class="btn btn-primary">存檔</button></div>' : ''}
-          <div class="admin-actions"><button type="button" class="btn" data-csv>⬇️ 下載 Excel（CSV）</button><a class="btn" href="#/admin/shop/stall">換一場</a></div>
+          <div class="admin-actions"><button type="button" class="btn" data-csv>⬇️ 下載 Excel（CSV）</button><a class="btn" href="#/admin/shop/stall">換一場</a><a class="btn" href="#/admin/shop/cash/${encodeURIComponent(dutyId)}">🧾 現場收銀</a></div>
         </form>`;
       freezeTable(body.querySelector('.stock-freeze'), 2); // 代號、品名＋表頭凍結
       const f = body.querySelector('form');
@@ -155,7 +155,7 @@ window.AdminStock = (function () {
         const i = Number(x.dataset.i);
         const r = d.rows[i];
         const on = Number(st[i].onsite) || 0;
-        const exp = r.before - r.pre - on;
+        const exp = r.before - r.pre - (r.cash || 0) - on;
         f.querySelector(`[data-exp="${i}"]`).textContent = exp;
         f.querySelector(`[data-rev="${i}"]`).textContent = money((r.revenue - r.onsite * r.price) + on * (Number(st[i].price) || 0));
         const act = f.querySelector(`[data-k="actual"][data-i="${i}"]`);
@@ -166,8 +166,8 @@ window.AdminStock = (function () {
         f.querySelector('[data-tot-rev]').textContent = money(trev);
       }));
       f.querySelector('[data-csv]').addEventListener('click', () => {
-        const head = [[`【植素園】日銷售統計表`, '', '日期', d.duty.date, '', '地點', d.duty.location, '', '事由', d.duty.name], ['產品代號', '品名規格', '售前數量', '預購', '現場', '單價', '營業額', '售後應有數量', '售後實際數量', '備註']];
-        const rows = d.rows.map((r, i) => { const on = Number(st[i].onsite) || 0; const price = Number(st[i].price) || 0; return [r.code, r.name, r.before, r.pre, on, price, (r.revenue - r.onsite * r.price) + on * price, r.before - r.pre - on, st[i].actual, st[i].note]; });
+        const head = [[`【植素園】日銷售統計表`, '', '日期', d.duty.date, '', '地點', d.duty.location, '', '事由', d.duty.name], ['產品代號', '品名規格', '售前數量', '預購', '收銀', '現場', '單價', '營業額', '售後應有數量', '售後實際數量', '備註']];
+        const rows = d.rows.map((r, i) => { const on = Number(st[i].onsite) || 0; const price = Number(st[i].price) || 0; return [r.code, r.name, r.before, r.pre, r.cash || 0, on, price, (r.revenue - r.onsite * r.price) + on * price, r.before - r.pre - (r.cash || 0) - on, st[i].actual, st[i].note]; });
         downloadCsv(`植素園出攤銷售_${d.duty.date}.csv`, head.concat(rows));
       });
       f.addEventListener('submit', async (ev) => {

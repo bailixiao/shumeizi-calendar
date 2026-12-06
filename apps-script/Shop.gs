@@ -484,6 +484,7 @@ function shopMyOrders_(body) {
   var since = addDaysStr_(today, -90);
   var orders = readTable_(SHEETS.SHOP_ORDERS).filter(function (o) {
     if (!shopIsMine_(o, who) || o['狀態'] === '已取消') return false;
+    if (o['領貨方式'] === '現場') return false; // 🧾 現場收銀不列在我的訂單
     if (body.all) return who.member || String(o['建立時間'] || '').slice(0, 10) >= since; // 會員：全部的訂單
     if (o['已取貨'] === '是') return false;
     if (o['取貨日期']) return o['取貨日期'] >= today;
@@ -631,10 +632,11 @@ function adminShopAllOrders_() {
   var gm = {};
   readTable_(SHEETS.SHOP_GROUPS).forEach(function (g) { gm[g['團購ID']] = g; });
   var orders = readTable_(SHEETS.SHOP_ORDERS)
-    .filter(function (o) { return o['狀態'] !== '已取消' && gm[o['團購ID']]; })
+    .filter(function (o) { return o['狀態'] !== '已取消' && (gm[o['團購ID']] || o['領貨方式'] === '現場'); }) // 🧾 現場收銀也算（2026/12/6）
     .map(function (o) {
+      var cash = o['領貨方式'] === '現場';
       return {
-        id: o['訂單ID'], groupId: o['團購ID'], groupName: gm[o['團購ID']]['名稱'], name: o['姓名'], createdAt: String(o['建立時間'] || ''),
+        id: o['訂單ID'], groupId: o['團購ID'], groupName: cash ? '現場收銀' : gm[o['團購ID']]['名稱'], cash: cash || undefined, dutyId: cash ? o['取貨活動ID'] || '' : undefined, name: o['姓名'], createdAt: String(o['建立時間'] || ''),
         total: Number(o['金額']) || 0, paid: o['已付款'] === '是', picked: o['已取貨'] === '是', confirmed: o['已確認'] === '是', pay: o['付款方式'] || '',
         method: o['領貨方式'] || '出攤', spot: o['自取地點'] || '', spotDate: o['自取日期'] || '', pickupDate: o['取貨日期'] || '', web: o['來源'] === '團購網頁',
         items: shopJson_(o['品項'], []).map(function (it) { return { name: it.name, qty: it.qty, gift: it.gift ? true : undefined }; })

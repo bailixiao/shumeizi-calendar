@@ -332,9 +332,10 @@ function ledgerSyncOrder_(o) {
   var paid = active && o['已付款'] === '是';
   var due = active && !paid && o['已取貨'] === '是';
   var g = findById_(readTableCached_(SHEETS.SHOP_GROUPS), '團購ID', o['團購ID']);
-  var note = '團購：' + o['姓名'] + (g ? '（' + g['名稱'] + '）' : '');
+  var cash = o['領貨方式'] === '現場'; // 🧾 現場收銀（2026/12/6）：日期＝那場
+  var note = cash ? '現場收銀：' + o['姓名'] + (o['取貨日期'] ? '（' + shopMd_(o['取貨日期']) + '）' : '') : '團購：' + o['姓名'] + (g ? '（' + g['名稱'] + '）' : '');
   var amount = Number(o['金額']) || 0;
-  var today = todayString_();
+  var today = cash ? String(o['建立時間']).slice(0, 10) || todayString_() : todayString_();
   ledgerUpsertAuto_('O:' + o['訂單ID'] + ':paid', paid ? { date: today, type: '收入', account: o['付款方式'] === '轉帳' || o['付款方式'] === 'LINE Pay' ? '銀行存款' : '零用金', category: '銷貨收入', amount: amount, note: note } : null);
   ledgerUpsertAuto_('O:' + o['訂單ID'] + ':due', due ? { date: today, type: '收入', account: '應收帳款', category: '銷貨收入', amount: amount, note: note + '（還沒付款）' } : null);
 }

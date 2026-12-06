@@ -1090,3 +1090,58 @@ test('📊 全部訂單：所有團購的有效訂單、新的在上面、帶團
   assert.ok(d.orders[0].total > 0);
   assert.equal(d.orders[0].phone, undefined, '不回電話');
 });
+
+test('🧾 現場收銀：照商品庫售價、買多優惠、現場折扣；存成已付已取貨的現場訂單，扣庫存、記帳；可以改、取消（2026/12/6）', () => {
+  const { env, call, ok, ids, tofu, jam } = setup();
+  ok(call('adminShopStockMove', { type: 'in', rows: [{ id: tofu.id, qty: 10, cost: 30, method: '買進' }] }));
+  // 還沒到的場次不能收銀
+  assert.equal(call('adminShopCashSave', { dutyId: ids[0], items: [{ id: tofu.id, qty: 1 }], pay: '現場' }).error.code, 'VALIDATION');
+  env.clock.now = Date.UTC(2026, 9, 18, 3, 0, 0); // 台北 10/18 11:00（出攤那天）
+  const first = ok(call('adminShopCash', {}));
+  assert.equal(first.suggest, ids[0], '預設今天的植素園出攤');
+  const d = ok(call('adminShopCash', { dutyId: ids[0] }));
+  assert.equal(d.products.find((p) => p.id === tofu.id).price, 60, '照商品庫售價');
+  assert.equal(d.products.find((p) => p.id === tofu.id).left, 10);
+  assert.equal(call('adminShopCashSave', { dutyId: ids[0], items: [], pay: '現場' }).error.code, 'VALIDATION');
+  assert.equal(call('adminShopCashSave', { dutyId: ids[0], items: [{ id: tofu.id, qty: 1 }], pay: '刷卡' }).error.code, 'VALIDATION');
+  const r = ok(call('adminShopCashSave', { dutyId: ids[0], items: [{ id: tofu.id, qty: 2 }, { id: jam.id, qty: 1 }], pay: 'LINE Pay', discount: 10 }));
+  assert.equal(r.order.total, 60 * 2 + 150 - 10);
+  assert.equal(r.order.name, '現場客人');
+  assert.deepEqual([r.order.paid, r.order.picked, r.order.confirmed, r.order.method], [true, true, true, '現場']);
+  assert.deepEqual(r.warnings.length, 1, '果醬沒有庫存：照樣賣，提醒');
+  assert.equal(ok(call('adminShopStock', {})).products.find((p) => p.id === tofu.id).stock, 8);
+  // 記帳：LINE Pay＝銀行存款的銷貨收入，日期＝那天
+  const bank = () => ok(call('adminShopLedger', { year: 2026 })).accounts.find((a) => a.name === '銀行存款').entries.filter((e) => e.source === 'O:' + r.order.id + ':paid');
+  assert.deepEqual(bank().map((e) => [e.date, e.category, e.amount]), [['2026-10-18', '銷貨收入', 260]]);
+  // 出攤銷售統計表：收銀一欄自動帶入，應有扣掉
+  const row = ok(call('adminShopStall', { dutyId: ids[0] })).rows.find((x) => x.id === tofu.id);
+  assert.deepEqual([row.before, row.pre, row.cash, row.onsite, row.expected, row.revenue], [10, 0, 2, 0, 8, 120 - 0 * 1 - Math.floor(10 * 120 / 270) - 0]);
+  // 存統計表（現場另外賣 1 個、點到 7 個）：不會把收銀的蓋掉
+  ok(call('adminShopStallSave', { dutyId: ids[0], rows: [{ id: tofu.id, onsite: 1, price: 60, actual: 7 }] }));
+  const row2 = ok(call('adminShopStall', { dutyId: ids[0] })).rows.find((x) => x.id === tofu.id);
+  assert.deepEqual([row2.cash, row2.onsite, row2.expected, row2.actual], [2, 1, 7, 7]);
+  // 這場賣的、全部訂單
+  assert.equal(ok(call('adminShopCash', { dutyId: ids[0] })).sales.length, 1);
+  const all = ok(call('adminShopAllOrders', {})).orders;
+  assert.equal(all[0].groupName, '現場收銀');
+  assert.equal(all[0].cash, true);
+  // 不在團購的取貨名單
+  assert.equal(ok(call('adminShopGroup', { id: ok(call('adminShop', {})).groups[0].id })).orders.length, 0);
+  // 改：豆腐改 1 個、付現、填名字
+  const e = ok(call('adminShopCashSave', { dutyId: ids[0], orderId: r.order.id, name: '王小明', items: [{ id: tofu.id, qty: 1 }], pay: '現場' }));
+  assert.deepEqual([e.updated, e.order.total, e.order.name], [true, 60, '王小明']);
+  assert.equal(bank().length, 0, '改成付現，銀行那筆拿掉');
+  assert.equal(ok(call('adminShopStock', {})).products.find((p) => p.id === tofu.id).stock, 10 - 1 - 1 + 0 /* 盤點 7＝應有 7 */);
+  // 取消：庫存還回去、不列
+  ok(call('adminShopOrderSet', { orderId: r.order.id, cancel: true }));
+  assert.equal(ok(call('adminShopCash', { dutyId: ids[0] })).sales.length, 0);
+  assert.equal(ok(call('adminShopAllOrders', {})).orders.length, 0);
+});
+
+test('🧾 現場收銀：其他（不是出攤）＝今天；唯讀不能賣', () => {
+  const { env, call, ok, tofu } = setup();
+  const r = ok(call('adminShopCashSave', { dutyId: '', name: '測試甲', items: [{ id: tofu.id, qty: 1 }], pay: '現場' }));
+  assert.equal(r.order.pickupDate, '2026-10-01');
+  assert.equal(ok(call('adminShopCash', { dutyId: '' })).sales.length, 1);
+  assert.equal(env.post({ action: 'adminShopCashSave', dutyId: '', items: [{ id: tofu.id, qty: 1 }], pay: '現場' }).ok, false);
+});

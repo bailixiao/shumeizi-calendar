@@ -48,6 +48,8 @@
     if (sm) return showStockForm(body, guard, sm[1]);
     // 報表、出攤銷售統計表、匯入 Excel（js/admin-stock.js）
     if (/^shop\/report/.test(sub)) return AdminStock.report(body, guard);
+    const cash = String(sub || '').match(/^shop\/cash(?:\/([^?]+))?/); // 🧾 現場收銀（2026/12/6，js/admin-cash.js）
+    if (cash) return AdminCash.show(body, guard, cash[1] ? decodeURIComponent(cash[1]) : '');
     const stall = String(sub || '').match(/^shop\/stall(?:\/([^?]+))?/);
     if (stall) return AdminStock.stall(body, guard, stall[1] ? decodeURIComponent(stall[1]) : '');
     if (/^shop\/import/.test(sub)) return AdminStock.importPage(body, guard);
@@ -83,7 +85,7 @@
     const row = (key, label, s) => `<tr class="${state.ordMonth === key ? 'is-on' : ''}${key ? '' : ' all-orders-total'}" data-ord-month="${esc(key)}" tabindex="0">
       <th>${label}</th><td>${s.n}</td><td>${num(s.total)}</td><td>${num(s.paid)}</td><td${s.total - s.paid ? ' class="all-orders-unpaid"' : ''}>${num(s.total - s.paid)}</td></tr>`;
     const filtered = () => { const q = (state.ordQ || '').trim(); return orders.filter((o) => (!state.ordMonth || month(o) === state.ordMonth) && (!q || o.name.indexOf(q) !== -1 || o.groupName.indexOf(q) !== -1)); };
-    const where = (o) => o.method === '自取' ? `🏠 自取：${esc(o.spot)}${o.spotDate ? ' ' + esc(Fmt.shortDate(o.spotDate)) : ''}` : o.method === '配送' ? '🚚 配送' : `🌿 出攤${o.pickupDate ? '：' + esc(Fmt.shortDate(o.pickupDate)) : ''}`;
+    const where = (o) => o.cash ? `🧾 現場收銀${o.pickupDate ? '：' + esc(Fmt.shortDate(o.pickupDate)) : ''}` : o.method === '自取' ? `🏠 自取：${esc(o.spot)}${o.spotDate ? ' ' + esc(Fmt.shortDate(o.spotDate)) : ''}` : o.method === '配送' ? '🚚 配送' : `🌿 出攤${o.pickupDate ? '：' + esc(Fmt.shortDate(o.pickupDate)) : ''}`;
     box.innerHTML = orders.length ? `
       <div class="stock-table-wrap"><table class="stock-table all-orders-months">
         <thead><tr><th>月份</th><th>張</th><th>金額</th><th>已付</th><th>未付</th></tr></thead>
@@ -100,7 +102,7 @@
       sumEl.textContent = `${list.length} 張・${money(sum(list).total)}`;
       box.querySelector('[data-ord-list]').innerHTML = list.length ? `<ul class="shop-orders">${list.map((o) => `<li class="shop-order${o.picked ? ' is-picked' : ''}">
         <div class="shop-order-head"><strong>${o.web ? '🌐 ' : ''}${esc(o.name)}</strong><span>${money(o.total)}</span></div>
-        <p class="muted"><a href="#/admin/shop/g/${encodeURIComponent(o.groupId)}">🛒 ${esc(o.groupName)}</a>・${esc(Fmt.shortDate(o.createdAt.slice(0, 10)))} 下單</p>
+        <p class="muted">${o.cash ? `<a href="#/admin/shop/cash/${o.dutyId ? encodeURIComponent(o.dutyId) : '-'}">🧾 現場收銀</a>` : `<a href="#/admin/shop/g/${encodeURIComponent(o.groupId)}">🛒 ${esc(o.groupName)}</a>`}・${esc(Fmt.shortDate(o.createdAt.slice(0, 10)))} ${o.cash ? '賣出' : '下單'}</p>
         <p class="all-orders-items">${o.items.map((it) => `${it.gift ? '🎁' : ''}${esc(it.name)}×${it.qty}`).join('、')}</p>
         <p class="shop-order-where">${where(o)}・${o.pay === '轉帳' ? '轉帳' : o.pay === 'LINE Pay' ? '💚 LINE Pay' : '付現'}・${o.paid ? '<b class="all-orders-paid">已付</b>' : '<b class="all-orders-unpaid">未付</b>'}${o.picked ? '・已取貨' : ''}</p>
       </li>`).join('')}</ul>` : '<p class="panel-empty">找不到訂單</p>';
@@ -162,6 +164,7 @@
       ${edit ? `<div class="stock-actions">
         <a class="btn stock-btn is-in" href="#/admin/shop/stock/in">➕ 商品增加</a>
         <a class="btn stock-btn is-out" href="#/admin/shop/stock/out">➖ 商品減少</a>
+        <a class="btn stock-btn is-cash" href="#/admin/shop/cash">🧾 現場收銀</a>
       </div>` : ''}
       <div class="seg shop-tabs">${[['stock', '📦 庫存'], ['groups', '🛒 團購'], ['records', '📜 進出紀錄'], ['orders', '📊 全部訂單']].map(([v, l]) => `<label class="seg-item"><input type="radio" name="shoptab" value="${v}"${state.tab === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
       ${state.tab === 'orders' ? '<div data-all-orders><p class="panel-empty">載入中⋯</p></div>' : state.tab === 'groups' ? `

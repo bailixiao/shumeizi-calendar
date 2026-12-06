@@ -534,12 +534,14 @@ function adminShopStockReport_(body) {
 
 // ---------- 出攤銷售統計表 ----------
 
-/** 這場出攤的紀錄：預購（那場取貨的訂單自動售出）、這場記的（現場、盤點） */
+/** 這場出攤的紀錄：預購（那場取貨的訂單自動售出）、收銀（🧾 現場收銀的訂單，2026/12/6）、這場記的（現場、盤點） */
 function stockStallParts_(records, orders, dutyId) {
   var orderIds = {};
-  orders.forEach(function (o) { if (o['取貨活動ID'] === dutyId && o['狀態'] !== '已取消') orderIds[o['訂單ID']] = true; });
+  var cashIds = {};
+  orders.forEach(function (o) { if (o['取貨活動ID'] === dutyId && o['狀態'] !== '已取消') (o['領貨方式'] === '現場' ? cashIds : orderIds)[o['訂單ID']] = true; });
   return {
     pre: records.filter(function (r) { return r['訂單ID'] && orderIds[r['訂單ID']]; }),
+    cash: records.filter(function (r) { return r['訂單ID'] && cashIds[r['訂單ID']]; }),
     own: records.filter(function (r) { return r['活動ID'] === dutyId && !r['訂單ID']; })
   };
 }
@@ -552,7 +554,7 @@ function stockStallBase_(dutyId) {
   var orders = readTable_(SHEETS.SHOP_ORDERS);
   var parts = stockStallParts_(records, orders, dutyId);
   var mine = {};
-  parts.pre.concat(parts.own).forEach(function (r) { mine[r['紀錄ID']] = true; });
+  parts.pre.concat(parts.cash, parts.own).forEach(function (r) { mine[r['紀錄ID']] = true; });
   var date = d['開始日'];
   // 售前＝那天（含）之前、不是這場的紀錄
   var before = stockLevels_(records, function (r) { return !mine[r['紀錄ID']] && stockDate_(r) <= date; });
@@ -577,6 +579,7 @@ function adminShopStall_(body) {
     return { q: q, a: a };
   };
   var pre = sumBy(b.parts.pre, function (r) { return r['方式'] === '售出'; });
+  var cash = sumBy(b.parts.cash, function (r) { return r['方式'] === '售出'; });
   var onsite = sumBy(b.parts.own, function (r) { return r['方式'] === '售出'; });
   var plus = sumBy(b.parts.own, function (r) { return r['方式'] === '盤盈'; });
   var minus = sumBy(b.parts.own, function (r) { return r['方式'] === '盤虧'; });
@@ -588,10 +591,10 @@ function adminShopStall_(body) {
   products.forEach(function (p) {
     var id = p['商品ID'];
     var names = stockVariantNames_(p);
-    if (names[0] !== '' && (b.before[id] || pre.q[id] || onsite.q[id])) names = names.concat(['']);
+    if (names[0] !== '' && (b.before[id] || pre.q[id] || cash.q[id] || onsite.q[id])) names = names.concat(['']);
     names.forEach(function (o, i) {
       var k = stockKeyOf_(id, o);
-      if (p['啟用'] !== '否' || b.before[k] || pre.q[k] || onsite.q[k]) variants.push({ p: p, option: o, key: k, order: i });
+      if (p['啟用'] !== '否' || b.before[k] || pre.q[k] || cash.q[k] || onsite.q[k]) variants.push({ p: p, option: o, key: k, order: i });
     });
   });
   var rows = variants.map(function (v) {
@@ -600,12 +603,13 @@ function adminShopStall_(body) {
     var beforeQty = b.before[k] || 0;
     var preQty = pre.q[k] || 0;
     var onQty = onsite.q[k] || 0;
+    var cashQty = cash.q[k] || 0;
     var price = onQty ? Math.round(onsite.a[k] / onQty) : stockVariantPrice_(p, v.option).price;
-    var expected = beforeQty - preQty - onQty;
+    var expected = beforeQty - preQty - cashQty - onQty;
     return {
       id: p['商品ID'], option: v.option, order: v.order, code: p['編號'] || '', name: p['名稱'] + (v.option ? '（' + v.option + '）' : ''), unit: p['單位'] || '', photo: p['照片'] || '',
-      before: beforeQty, pre: preQty, onsite: onQty, price: price,
-      revenue: (pre.a[k] || 0) + (onsite.a[k] || 0), expected: expected,
+      before: beforeQty, pre: preQty, cash: cashQty, onsite: onQty, price: price,
+      revenue: (pre.a[k] || 0) + (cash.a[k] || 0) + (onsite.a[k] || 0), expected: expected,
       actual: counted ? expected + (plus.q[k] || 0) - (minus.q[k] || 0) : null, note: notes[k] || ''
     };
   }).sort(function (a, c) { return String(a.code).localeCompare(String(c.code), 'zh-Hant', { numeric: true }) || a.order - c.order; });
@@ -613,7 +617,7 @@ function adminShopStall_(body) {
   return {
     duty: { id: d['勤務ID'], name: d['名稱'], date: b.date, startTime: d['開始時間'] || '', location: d['地點'] || '', category: dutyCategory_(d) },
     rows: rows, saved: b.parts.own.length > 0,
-    total: { pre: rows.reduce(function (n, r) { return n + r.pre; }, 0), onsite: rows.reduce(function (n, r) { return n + r.onsite; }, 0), revenue: rows.reduce(function (n, r) { return n + r.revenue; }, 0) }
+    total: { pre: rows.reduce(function (n, r) { return n + r.pre; }, 0), cash: rows.reduce(function (n, r) { return n + r.cash; }, 0), onsite: rows.reduce(function (n, r) { return n + r.onsite; }, 0), revenue: rows.reduce(function (n, r) { return n + r.revenue; }, 0) }
   };
 }
 
@@ -639,7 +643,7 @@ function adminShopStallSave_(body) {
     var batch = newId_('K');
     var where = (b.duty['地點'] ? b.duty['地點'] + ' ' : '') + b.duty['名稱'];
     var add = [];
-    var preQty = stockLevels_(b.parts.pre); // 負數＝售出
+    var preQty = stockLevels_(b.parts.pre.concat(b.parts.cash)); // 負數＝售出（預購＋收銀）
     rows.forEach(function (r) {
       var p = findById_(products, '商品ID', r.id);
       if (!p) return;

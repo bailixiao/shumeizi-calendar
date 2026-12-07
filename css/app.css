@@ -3105,3 +3105,26 @@ span.shop-thumb { cursor: default; }
 .cash-quick .hint { margin: 6px 0 0; }
 .cash-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
 .cash-num { min-height: 56px; font-size: 1.4rem; font-weight: 800; padding: 0; }
+/* 現場收銀：按了有感覺（2026/12/7） */
+.cash-item, .cash-num, .cash-opt, .cash-step .btn, .cash-bar .btn, .cash-cart .btn, .cash-close-btn, .cash-mode .seg-item, .cash-quick .seg-item {
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+  transition: transform .08s ease, background-color .15s ease, box-shadow .15s ease;
+}
+.cash-item:active, .cash-num:active, .cash-opt:active, .cash-step .btn:active, .cash-bar .btn:active, .cash-cart .btn:active, .cash-close-btn:active { transform: scale(.93); }
+.cash-item:active, .cash-num:active, .cash-opt:active { background: var(--notice-soft); box-shadow: inset 0 0 0 2px var(--teal); }
+.cash-num:active { background: var(--teal); color: var(--paper); }
+.cash-item.is-bump { animation: cash-bump .28s ease; }
+.cash-item.is-bump .cash-badge { animation: cash-badge .35s ease; }
+.cash-bar.is-bump { animation: cash-bump .28s ease; }
+@keyframes cash-bump { 0% { transform: scale(1); } 40% { transform: scale(1.06); } 100% { transform: scale(1); } }
+@keyframes cash-badge { 0% { transform: scale(.4); } 60% { transform: scale(1.35); } 100% { transform: scale(1); } }
+.cash-float { position: absolute; left: 50%; top: 30%; transform: translate(-50%, 0); pointer-events: none; font-weight: 800; font-size: 1.4rem; color: var(--teal); text-shadow: 0 0 4px var(--paper), 0 0 8px var(--paper); animation: cash-float .7s ease-out forwards; }
+@keyframes cash-float { 0% { opacity: 0; transform: translate(-50%, 6px) scale(.8); } 20% { opacity: 1; transform: translate(-50%, -4px) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -36px) scale(1); } }
+.cash-toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 2000; transform: translate(-50%, 30px); opacity: 0; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 200px; max-width: calc(100vw - 32px); padding: 14px 22px; border-radius: 18px;
+  background: var(--teal); color: var(--paper); font-weight: 700; text-align: center; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); transition: opacity .2s ease, transform .25s cubic-bezier(.2, 1.4, .4, 1); }
+.cash-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+.cash-toast b { font-size: 1.5rem; }
+.cash-toast small { font-weight: 400; opacity: .9; }
+.cash-toast.is-warn { background: #c0392b; }
+@media (prefers-reduced-motion: reduce) { .cash-item.is-bump, .cash-bar.is-bump, .cash-item.is-bump .cash-badge, .cash-float { animation: none; } .cash-float { display: none; } }

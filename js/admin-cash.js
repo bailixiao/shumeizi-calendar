@@ -52,6 +52,32 @@
     return out;
   }
 
+  // ---------- 按了有感覺（2026/12/7）：震一下（Android；iPhone 網頁不能震）、跳 +1、下面跳出提示 ----------
+  const buzz = (p) => { try { if (navigator.vibrate) navigator.vibrate(p || 12); } catch (e) { /* 不能震就算了 */ } };
+  let toastTimer = 0;
+  function toast(html, kind) {
+    let t = document.querySelector('.cash-toast');
+    if (!t) { t = document.createElement('div'); t.className = 'cash-toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+    t.className = 'cash-toast' + (kind === 'error' ? ' is-warn' : '');
+    t.innerHTML = html;
+    void t.offsetWidth; // 重新播動畫
+    t.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('is-on'), kind === 'error' ? 3200 : 1800);
+  }
+  function pop(el, text) {
+    if (!el) return;
+    el.classList.remove('is-bump');
+    void el.offsetWidth;
+    el.classList.add('is-bump');
+    if (!text) return;
+    const s = document.createElement('span');
+    s.className = 'cash-float';
+    s.textContent = text;
+    el.appendChild(s);
+    setTimeout(() => s.remove(), 700);
+  }
+
   function thumb(photo, name) {
     return photo ? `<span class="cash-thumb"><img src="${esc(Api.fileUrl(photo))}" alt="" loading="lazy"></span>` : `<span class="cash-thumb cash-noimg" aria-hidden="true">🌿</span>`;
   }
@@ -137,7 +163,9 @@
         Busy.hide();
         AdminPage.clearMemo();
         if (cart.editing === o.id) cart = newCart(cart.dutyId);
-        reload(AdminPage.notice('success', '取消了', `${esc(o.name)} ${money(o.total)}，庫存、記帳還回去了`));
+        buzz();
+        await reload(AdminPage.notice('success', '取消了', `${esc(o.name)} ${money(o.total)}，庫存、記帳還回去了`));
+        toast(`↩️ 取消了<b>${money(o.total)}</b><small>庫存、記帳還回去了</small>`);
       } catch (e) { Busy.hide(); if (!guard(e)) alert(e.message || '取消失敗'); }
     }));
     if (!edit) return;
@@ -163,7 +191,10 @@
     const add = (id, option) => {
       const l = cart.lines.find((x) => x.id === id && x.option === option);
       if (l) l.qty = Math.min(l.qty + 1, 99); else cart.lines.push({ id, option, qty: 1 });
+      buzz();
       drawGrid(); drawCart();
+      pop(grid.querySelector(`[data-add="${CSS.escape(id)}"]`), '+1');
+      pop(bar);
     };
     body.querySelectorAll('input[name=cashmode]').forEach((r) => r.addEventListener('change', () => {
       mode = r.value;
@@ -179,7 +210,9 @@
         Busy.hide();
         AdminPage.clearMemo();
         const o = res.order;
+        buzz(res.warnings.length ? [30, 60, 30] : [20, 40, 20]);
         await reload(AdminPage.notice(res.warnings.length ? 'error' : 'success', `⚡ 記下了：${esc(o.items[0].name)}×${n}・${money(o.total)}（${payLabel(o.pay)}）`, res.warnings.length ? res.warnings.map(esc).join('；') : '記錯了在下面「這場賣的」按「取消這筆」。'));
+        toast(`✅ 記下了<b>${esc(o.items[0].name)}×${n}</b><small>${money(o.total)}・${payLabel(o.pay)}</small>`, res.warnings.length ? 'error' : '');
       } catch (e) {
         Busy.hide();
         if (!guard(e)) alert((e.message || '沒有記下來') + (e.details ? '\n' + e.details.map((x) => x.message).join('\n') : ''));
@@ -199,7 +232,7 @@
           </div>
         </div>`);
       m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
-      m.el.querySelectorAll('[data-n]').forEach((x) => x.addEventListener('click', () => { m.close(); quickSave(p, option, Number(x.dataset.n)); }));
+      m.el.querySelectorAll('[data-n]').forEach((x) => x.addEventListener('click', () => { buzz(); m.close(); quickSave(p, option, Number(x.dataset.n)); }));
       m.el.querySelector('[data-other-go]').addEventListener('click', () => {
         const n = Number(m.el.querySelector('[data-other]').value);
         if (!Number.isInteger(n) || n <= 0) { m.el.querySelector('[data-other]').focus(); return; }
@@ -279,7 +312,9 @@
         l.qty += b.dataset.plus !== undefined ? 1 : -1;
         if (l.qty > 99) l.qty = 99;
         if (l.qty <= 0) cart.lines.splice(cart.lines.indexOf(l), 1);
+        buzz();
         drawGrid(); drawCart();
+        pop(bar);
       }));
       box.querySelectorAll('[data-k]').forEach((x) => x.addEventListener('input', () => {
         cart[x.dataset.k] = x.value;
@@ -316,7 +351,9 @@
           const msg = res.warnings.length
             ? AdminPage.notice('error', `${res.updated ? '改好了' : '賣出了'}：${esc(o.name)} ${money(o.total)}（${payLabel(o.pay)}），請注意`, res.warnings.map(esc).join('；'))
             : AdminPage.notice('success', `${res.updated ? '改好了' : '賣出了'}：${esc(o.name)} ${money(o.total)}`, `${payLabel(o.pay)}・${o.items.map((it) => esc(it.name) + '×' + it.qty).join('、')}`);
+          buzz(res.warnings.length ? [30, 60, 30] : [20, 40, 20]);
           await reload(msg);
+          toast(`${res.updated ? '💾 改好了' : '✅ 賣出了'}<b>${money(o.total)}</b><small>${payLabel(o.pay)}・${esc(o.name)}</small>`, res.warnings.length ? 'error' : '');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         } catch (e) {
           Busy.hide();

@@ -300,9 +300,9 @@
         return `<li class="scan-li${hl === i ? ' is-new' : ''}"><span class="scan-li-name">${esc(p.name)}${l.option ? '（' + esc(l.option) + '）' : ''}<small>${money(pr)}</small></span>
           <span class="cash-step"><button type="button" class="btn btn-small" data-sl="${i}" data-sd="-1" aria-label="少一個">−</button><b>${l.qty}</b><button type="button" class="btn btn-small" data-sl="${i}" data-sd="1" aria-label="多一個">＋</button></span>
           <span class="scan-li-amt">${money(pr * l.qty)}</span></li>`;
-      }).join('');
+      }).reverse().join(''); // 新加的在最上面（拇指附近看得到）
       const el = scan.foot(`<ul class="scan-lines">${lis}</ul>${sum > c.total ? `<p class="scan-cart muted">優惠、折扣 −${money(sum - c.total)}</p>` : ''}`);
-      if (hl !== undefined) { const li = el.querySelectorAll('.scan-li')[hl]; if (li) li.scrollIntoView({ block: 'nearest' }); }
+      { const li = el.querySelector('.scan-li.is-new'); if (li) li.scrollIntoView({ block: 'nearest' }); }
       return el;
     };
     const footClick = (ev) => {
@@ -390,7 +390,8 @@
       add(hit.p.id, option);
       s.hit(true);
       s.flash(`+1 ${esc(name)}<small>${money(priceOf(hit.p, option))}</small>`, 'ok');
-      cartFoot(cart.lines.findIndex((l) => l.id === hit.p.id && l.option === option));
+      { const k = cart.lines.findIndex((l) => l.id === hit.p.id && l.option === option); if (k !== -1) cart.lines.push(cart.lines.splice(k, 1)[0]); drawCart(); } // 剛掃到的移到清單最上面
+      cartFoot(cart.lines.length - 1);
     };
     body.querySelector('[data-scan]').addEventListener('click', () => {
       scan = BarcodeScan.open({ title: quickOn() ? '⚡ 只記數量' : '🛒 掃到加 1 個', onCode, onClose: () => { scan = null; const c = body.querySelector('[data-cart]'); if (c && !c.hidden && cart.lines.length) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });

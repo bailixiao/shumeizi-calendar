@@ -69,11 +69,11 @@
         <div class="scan-top">
           <button type="button" class="scan-ic scan-x" data-scan-close aria-label="關掉相機">✕</button>
           <b class="scan-title">${esc(opts.title || '掃條碼')}</b>
-          <span class="scan-tools">
-            <button type="button" class="scan-ic" data-scan-torch hidden aria-label="手電筒">🔦</button>
-            <button type="button" class="scan-ic" data-scan-sound aria-label="聲音">${soundOn ? '🔊' : '🔇'}</button>
-          </span>
         </div>
+        <span class="scan-tools"><!-- 放右下角，單手拇指按得到 -->
+          <button type="button" class="scan-ic" data-scan-torch hidden aria-label="手電筒">🔦</button>
+          <button type="button" class="scan-ic" data-scan-sound aria-label="聲音">${soundOn ? '🔊' : '🔇'}</button>
+        </span>
         <div class="scan-zoom" data-scan-zoom hidden><span>－</span><input type="range" aria-label="放大"><span>＋</span></div>
         <div class="scan-flash" data-scan-flash hidden></div>
       </div>
@@ -102,6 +102,12 @@
     let timer = null;
     let flashTimer = null;
     let torchOn = false;
+    // 掃的時候螢幕不要自己變暗、關掉（支援的手機）；切回來再要一次
+    let wake = null;
+    const keepAwake = () => { try { if (navigator.wakeLock && !closed) navigator.wakeLock.request('screen').then((w) => { wake = w; }).catch(() => {}); } catch (e) { /* 不支援就算了 */ } };
+    const onVis = () => { if (document.visibilityState === 'visible') keepAwake(); };
+    document.addEventListener('visibilitychange', onVis);
+    keepAwake();
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
@@ -112,6 +118,8 @@
         clearTimeout(timer);
         window.removeEventListener('hashchange', onHash);
         if (stream) stream.getTracks().forEach((t) => t.stop());
+        if (wake) { wake.release().catch(() => {}); wake = null; }
+        document.removeEventListener('visibilitychange', onVis);
         wrap.remove();
         document.body.classList.remove('has-scan');
         if (current === api) current = null;

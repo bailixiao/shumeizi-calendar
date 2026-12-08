@@ -3230,3 +3230,15 @@ body.has-scan { overflow: hidden; }
 .scan-type[hidden] { display: none; }
 .scan-type .input { flex: 1; min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .scan.is-ready .scan-laser { animation: none; top: 50%; } }
+/* 手機好操作（2026/12/8）：不會誤放大、誤捲動；工具鈕在右下角拇指按得到；按鈕都夠大 */
+.scan { touch-action: manipulation; overscroll-behavior: contain; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.scan-type .input { -webkit-user-select: text; user-select: text; }
+.scan-tools { position: absolute; right: 12px; bottom: 28px; display: flex; flex-direction: column; gap: 12px; }
+.scan-tools .scan-ic { width: 52px; height: 52px; font-size: 1.4rem; background: rgba(0, 0, 0, .45); }
+.scan-x { width: 48px; height: 48px; }
+.scan-zoom { left: 12px; right: 80px; bottom: 34px; }
+.scan-li { padding: 8px 0; }
+.scan-li .cash-step .btn { min-width: 44px; min-height: 44px; font-size: 1.3rem; }
+.scan-bottom .btn { min-height: 54px; }
+.scan-done { font-size: 1.1rem; }
+.scan-ask .btn { min-height: 50px; }

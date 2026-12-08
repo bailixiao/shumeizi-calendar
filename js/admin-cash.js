@@ -137,7 +137,7 @@
       ${d.sales.length ? `<ul class="shop-orders">${d.sales.map((o) => `<li class="shop-order${cart.editing === o.id ? ' is-editing' : ''}">
         <div class="shop-order-head"><strong>${o.quick ? '⚡ ' : ''}${esc(o.name)}</strong><span>${money(o.total)}</span></div>
         <p class="muted">${esc(String(o.createdAt).slice(11, 16))}・${payLabel(o.pay)}${o.note ? '・' + esc(o.note) : ''}</p>
-        <p class="all-orders-items">${o.items.map((it) => `${esc(it.name)}×${it.qty}`).join('、')}${o.discounts.length ? `<small>（${o.discounts.map((x) => `${esc(x.name)} −${x.discount}`).join('、')}）</small>` : ''}</p>
+        ${itemsTable(o)}${o.discounts.length ? `<p class="all-orders-items"><small>${o.discounts.map((x) => `${esc(x.name)} −${x.discount}`).join('、')}</small></p>` : ''}
         ${edit ? `<div class="admin-actions"><button type="button" class="btn btn-small" data-edit="${esc(o.id)}">✏️ 改</button><button type="button" class="btn btn-small btn-quiet-danger" data-cancel="${esc(o.id)}">取消這筆</button></div>` : ''}
       </li>`).join('')}</ul>` : '<p class="panel-empty">這場還沒有收銀。</p>'}`;
 
@@ -546,16 +546,21 @@
   }
 
   // 賣出了／改好了的提示：每一樣的單價、數量、小計（2026/12/8，使用者要看每個品項的價錢，不要只有總價）
-  function saleNotice(kind, title, o, warnings) {
+  // 每一樣：品名、單價、數量、小計（有優惠的寫原價）；這場賣的列表也用（2026/12/8）
+  function itemsTable(o, foot) {
     const rows = o.items.map((it) => {
       const sub = it.qty * (Number(it.price) || 0);
       const dis = Number(it.discount) || 0;
       return `<tr><td>${esc(it.name)}</td><td class="num">${it.gift ? '贈送' : money(it.price)}</td><td class="num">×${it.qty}</td><td class="num">${it.gift ? '0 元' : money(sub - dis)}${dis ? `<small>（原 ${money(sub)}）</small>` : ''}</td></tr>`;
     }).join('');
+    return `<table class="cash-notice-items"><tbody>${rows}</tbody>${foot ? `<tfoot><tr><th colspan="3">合計</th><th class="num">${money(o.total)}</th></tr></tfoot>` : ''}</table>`;
+  }
+
+  function saleNotice(kind, title, o, warnings) {
     const disc = (o.discounts || []).map((x) => `${esc(x.name)} −${x.discount}`).join('、');
     return `<div class="notice notice-${kind}" role="status"><p><strong>${esc(title)}</strong></p>
       <p>${esc(payLabel(o.pay))}${disc ? '・' + disc : ''}</p>
-      <table class="cash-notice-items"><tbody>${rows}</tbody><tfoot><tr><th colspan="3">合計</th><th class="num">${money(o.total)}</th></tr></tfoot></table>
+      ${itemsTable(o, true)}
       ${warnings && warnings.length ? `<p>⚠️ ${warnings.map(esc).join('；')}</p>` : ''}</div>`;
   }
 

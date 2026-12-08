@@ -3186,3 +3186,4 @@ body.has-scan { overflow: hidden; }
 }
 .barcode-in { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .barcode-in .input { flex: 1; min-width: 0; }
+.scan.is-over { z-index: 95; } /* 從修改商品視窗打開：蓋在視窗（90）上面 */

@@ -55,7 +55,7 @@
     if (current) current.close();
     try { if (!audio) { const A = window.AudioContext || window.webkitAudioContext; if (A) audio = new A(); } if (audio && audio.state === 'suspended') audio.resume(); } catch (e) { /* 沒聲音就算了 */ }
     const wrap = document.createElement('div');
-    wrap.className = 'scan';
+    wrap.className = 'scan' + (opts.over ? ' is-over' : ''); // over：從視窗（例：修改商品）裡打開的，要蓋在視窗上面
     wrap.innerHTML = `
       <div class="scan-top"><b>📷 ${esc(opts.title || '掃條碼')}</b><button type="button" class="btn btn-small scan-done" data-scan-close>${esc(opts.doneText || '完成')}</button></div>
       <div class="scan-view"><video playsinline muted autoplay></video><div class="scan-frame"></div><div class="scan-msg" data-scan-msg>開相機中⋯</div></div>

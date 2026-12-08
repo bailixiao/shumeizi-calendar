@@ -633,7 +633,7 @@
     };
     // 📷 掃一個條碼填進去（2026/12/8）
     const scanInto = (set) => {
-      BarcodeScan.open({ title: '掃商品的條碼', doneText: '返回', onCode: (code, s) => { s.hit(true); set(code); s.close(); } });
+      BarcodeScan.open({ title: '掃商品的條碼', doneText: '返回', over: true, onCode: (code, s) => { s.hit(true); set(code); s.close(); } });
     };
     f.querySelector('[data-scan-to]').addEventListener('click', () => scanInto((code) => { f.elements.barcode.value = code; }));
     // 有規格時藏起上面的價格、成本、數量

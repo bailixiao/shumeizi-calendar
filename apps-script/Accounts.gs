@@ -7,7 +7,7 @@
  *   - 每個帳號各自只能一台裝置登入。
  */
 
-var ROLES = ['總管理者', '勤務', '道務', '教育', '植素', '唯讀', '場管']; // 場管＝場地管理：只審核場地借用；植素＝植素園工作坊（書槑子加的第四個類別）
+var ROLES = ['總管理者', '勤務', '道務', '教育', '植素', '唯讀', '場管', '收銀']; // 場管＝場地管理：只審核場地借用；植素＝植素園工作坊（書槑子加的第四個類別）
 var CATEGORIES = ['勤務', '道務', '教育', '植素']; // 一般活動類別（自由參加、不算缺人）見 FREE_CATEGORIES
 // 自由參加、鼓勵為主的類別（不算缺人、表單較簡單）：除了勤務以外都是
 var FREE_CATEGORIES = ['道務', '教育', '植素'];
@@ -81,6 +81,8 @@ var ADMIN_READ_ACTIONS = ['adminPing', 'adminLogout', 'adminMe', 'adminRecent', 
 var ADMIN_CATEGORY_ACTIONS = ['adminCancel', 'adminReschedule', 'adminRestore', 'adminCreateDuties', 'adminUpdateDuty',
   'adminDeleteDuty', 'adminSetAttendance', 'adminAddAttendee', 'adminDraftFromImages', 'adminUpdateStatsSheet', 'adminSetTeachers', 'adminSaveGoals', 'adminVenueDecide', 'adminPushSave', 'adminPushDelete', 'adminAutoPushSave', 'adminRollcallLink', 'adminImportAttendance', 'adminSetMemberExtra', 'adminSplitSignup', 'adminUpdateMeal', 'adminMealPaid'];
 
+// 🧾 收銀帳號能用的（2026/12/8）
+var CASH_ROLE_ACTIONS = ['adminPing', 'adminLogout', 'adminMe', 'adminFaq', 'adminMembers', 'adminShopCash', 'adminShopCashSave', 'adminShopBarcodeSet', 'adminShopOrderSet'];
 // 團購的寫入：總管理者與植素（植素園工作坊）帳號（規格 0.6）
 var SHOP_ADMIN_ACTIONS = ['adminShopCashSave', 'adminShopBarcodeSet', 'adminShopSaveProduct', 'adminShopSaveGroup', 'adminShopDeleteGroup', 'adminShopOrder', 'adminShopOrderSet', 'adminShopStockMove', 'adminShopStockDelete', 'adminShopStockUpdate', 'adminShopStockToBuy', 'adminShopReconcile', 'adminShopStockCountSave', 'adminShopDeleteProduct', 'adminShopStallSave', 'adminShopStockImport', 'adminShopStockRealign', 'adminShopLedgerStockSync', 'adminShopLedgerSave', 'adminShopLedgerDelete', 'adminShopLedgerTransfer', 'adminShopLedgerOpening', 'adminShopSavePromo', 'adminShopDeletePromo', 'adminShopSaveCoupon', 'adminShopDeleteCoupon'];
 
@@ -131,6 +133,16 @@ function adminAuthorize_(session, body) {
   // 區中心場管：只看、只審核場地借用
   if (role === '場管') {
     if (['adminPing', 'adminLogout', 'adminMe', 'adminVenue', 'adminVenueDecide', 'adminVenueWatch', 'adminFaq', 'adminRepairs', 'adminRepairUpdate'].indexOf(action) === -1) denied();
+    return;
+  }
+  // 🧾 收銀（2026/12/8）：只能用現場收銀（賣、改、取消現場收銀的單、記條碼、結束營業）
+  if (role === '收銀') {
+    if (CASH_ROLE_ACTIONS.indexOf(action) === -1) denied();
+    if (action === 'adminShopOrderSet') { // 只能取消現場收銀的單
+      var co = findById_(readTable_(SHEETS.SHOP_ORDERS), '訂單ID', String(body.orderId || ''));
+      if (!co || !cashIsOrder_(co) || body.cancel !== true) denied();
+      ['picked', 'paid', 'confirmed', 'note'].forEach(function (k) { delete body[k]; });
+    }
     return;
   }
   if (SHOP_ADMIN_ACTIONS.indexOf(action) !== -1) {

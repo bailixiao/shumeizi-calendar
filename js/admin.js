@@ -71,7 +71,7 @@
 
   /** 進管理後台就在背景先抓各分頁的資料（同時送出），切換分頁時就不用等 */
   function prefetch() {
-    if (!Api.isAdmin() || Api.adminWho().role === '場管') return;
+    if (!Api.isAdmin() || ['場管', '收銀'].indexOf(Api.adminWho().role) !== -1) return;
     [['recent', () => Api.admin('adminRecent', { days: 31 }, true)],
       ['members', () => Api.admin('adminMembers', {}, true)],
       ['groups', () => Api.admin('adminGroups', {}, true)],
@@ -134,6 +134,10 @@
     prefetch();
     VenueAdminPage.autoWatch(); // 總管理者、場管：手機允許過通知就自動開啟場地申請通知
     if (sub === 'help') return HelpAdminPage.show(shell('help'), guard); // 📖 教學：所有後台帳號
+    if (Api.adminWho().role === '收銀') { // 🧾 收銀帳號（2026/12/8）：只有現場收銀
+      const cm = String(sub || '').match(/^shop\/cash(?:\/([^?]+))?/);
+      return AdminCash.show(shell('shop/cash'), guard, cm && cm[1] ? decodeURIComponent(cm[1]) : '');
+    }
     if (Api.adminWho().role === '場管' || sub === 'venue') return VenueAdminPage.show(shell('venue'), guard); // 場管帳號只有場地借用（和教學）
     if (sub === 'accounts') return AccountsPage.show(shell('accounts'), guard);
     const m = sub.match(/^duty\/([^?]+)(?:\?date=(\d{4}-\d{2}-\d{2}))?/);
@@ -164,6 +168,7 @@
     if (!seesLogs()) tabs.splice(tabs.findIndex((t) => t[0] === 'logs'), 1); // 操作紀錄只給總管理者
     if (!seesRoster()) ['day', 'meals', 'push'].forEach((k) => tabs.splice(tabs.findIndex((t) => t[0] === k), 1)); // 名單、推播：總管理者、勤務、道務、教育
     if (who.role === '場管') tabs.splice(0, tabs.length, ['venue', '場地借用']);
+    if (who.role === '收銀') tabs.splice(0, tabs.length, ['shop/cash', '🧾 現場收銀']);
     tabs.push(['help', '📖 教學']);
     root.innerHTML = `
       <div class="admin-head">
@@ -187,6 +192,7 @@
   /** 角色說明（勤務／道務／教育／唯讀帳號在每頁上方看到） */
   function roleNote(role) {
     if (role === '唯讀') return '<p class="role-note">👀 唯讀帳號：可以查看所有資料，不能修改。</p>';
+    if (role === '收銀') return '<p class="role-note">🧾 收銀帳號：出攤時記現場賣的東西。</p>';
     if (role === '場管') return `<p class="role-note">🏠 ${esc(window.SITE.venue)}場管帳號：審核家人們的場地借用申請。</p>`;
     if (role === '勤務') return '<p class="role-note">這個帳號管理「勤務」類的活動；成員、分組只能查看。</p>';
     if (Fmt.isFreeCat(role)) return `<p class="role-note">這個帳號管理「${esc(Fmt.catLabel(role))}」類的活動、課程與布達；也可以編輯成員、分組。</p>`;

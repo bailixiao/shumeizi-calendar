@@ -1,5 +1,5 @@
 // 管理後台：帳號（#/admin/accounts，只有總管理者看得到）。規格第 2、8 節。
-// 新增帳號（都是總管理者）、改名稱、重設密碼、停用；以前建的其他角色帳號可以保留或改成總管理者。密碼只在設定時輸入，伺服器只存加密後的雜湊。
+// 新增帳號（總管理者，或🧾 收銀：只能用現場收銀）、改名稱、重設密碼、停用；以前建的其他角色帳號可以保留或改成總管理者。密碼只在設定時輸入，伺服器只存加密後的雜湊。
 (function () {
   'use strict';
 
@@ -11,7 +11,8 @@
     教育: '只能新增、修改「' + Fmt.catLabel('教育') + '」類的活動',
     植素: '只能新增、修改「' + Fmt.catLabel('植素') + '」類的活動',
     唯讀: '什麼都能看，什麼都不能改',
-    場管: window.SITE.venue + '場管：只看、只審核場地借用'
+    場管: window.SITE.venue + '場管：只看、只審核場地借用',
+    收銀: '只能用🧾 現場收銀（出攤的員工）：賣、改、取消、掃條碼、結束營業；看不到其他後台'
   };
 
   function show(body, guard) {
@@ -23,7 +24,7 @@
     body.innerHTML = `
       ${flash || ''}
       <div class="admin-toolbar"><button type="button" class="btn btn-primary" data-new>＋ 新增帳號</button><button type="button" class="btn" data-change-pw>🔑 改總管理者密碼</button></div>
-      <p class="hint">原本的總管理者（帳號選「總管理者」＋管理密碼）不會列在下面，要換密碼按「🔑 改總管理者密碼」。要給別人用，按「＋ 新增帳號」，新帳號都是總管理者（全部權限），每個人用自己的帳號密碼。</p>
+      <p class="hint">原本的總管理者（帳號選「總管理者」＋管理密碼）不會列在下面，要換密碼按「🔑 改總管理者密碼」。要給別人用，按「＋ 新增帳號」，每個人用自己的帳號密碼：選「總管理者」＝全部權限；選「收銀」＝只能用🧾 現場收銀（給出攤的員工）。</p>
       ${data.accounts.length ? `<ul class="account-list">${data.accounts.map((a, i) => `
         <li class="account-item${a.active ? '' : ' is-off'}">
           <button type="button" class="account-main" data-edit="${i}">
@@ -84,7 +85,7 @@
     }
 
     // 新增帳號只有「總管理者」（2026/10/13：角色太多太亂）；以前建的其他角色帳號修改時可以保留原本的角色，或改成總管理者
-    const roleChoices = (a) => ['總管理者'].concat(a && a.role !== '總管理者' ? [a.role] : []);
+    const roleChoices = (a) => ['總管理者'].concat(Fmt.feature('shop') ? ['收銀'] : [], a && ['總管理者', '收銀'].indexOf(a.role) === -1 ? [a.role] : []); // 收銀（2026/12/8）
 
     function edit(a) {
       const isNew = !a;

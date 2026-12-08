@@ -9,8 +9,9 @@
   const money = (n) => `${Number(n || 0).toLocaleString('zh-TW')} 元`;
   const PAYS = [['現場', '💵 付現'], ['LINE Pay', '💚 LINE Pay'], ['轉帳', '🏦 轉帳']];
   const payLabel = (p) => (PAYS.find((x) => x[0] === p) || [p, p])[1];
-  const back = '<a class="btn back-btn" href="#/admin/shop">‹ 回團購</a>';
-  const canEdit = () => { const r = Api.adminWho().role; return r === '總管理者' || r === '植素'; };
+  const isCashier = () => Api.adminWho().role === '收銀'; // 🧾 收銀帳號（2026/12/8）：只有這一頁，沒有「回團購」
+  const backHtml = () => (isCashier() ? '' : '<a class="btn back-btn" href="#/admin/shop">‹ 回團購</a>');
+  const canEdit = () => { const r = Api.adminWho().role; return r === '總管理者' || r === '植素' || r === '收銀'; };
   const hashOf = (id) => '#/admin/shop/cash/' + (id ? encodeURIComponent(id) : '-');
 
   // 這一筆（換頁還留著，同一場才用）
@@ -84,14 +85,14 @@
   }
 
   async function show(body, guard, param) {
-    body.innerHTML = `${back}<h2>🧾 現場收銀</h2><p class="panel-empty">載入中⋯</p>`;
+    body.innerHTML = `${backHtml()}<h2>🧾 現場收銀</h2><p class="panel-empty">載入中⋯</p>`;
     const dutyId = param === undefined || param === null || param === '' ? null : param === '-' ? '' : param;
     let d;
     try { d = await Api.admin('adminShopCash', dutyId === null ? {} : { dutyId }, true); } catch (e) { guard(e, body); return; }
     if (dutyId === null) {
       if (d.suggest) { location.replace(hashOf(d.suggest)); return; }
       body.innerHTML = `
-        ${back}
+        ${backHtml()}
         <h2>🧾 現場收銀</h2>
         <p class="hint">今天沒有植素園出攤。選一場（前 30 天到之後 14 天的活動：可以補記以前的、先試賣還沒到的），或「其他」：</p>
         <ul class="shop-group-list">${d.duties.map((x) => `<li><a class="shop-group-card" href="${hashOf(x.id)}">
@@ -117,7 +118,7 @@
     d.sales.forEach((o) => { sum.total += o.total; sum[o.pay] = (sum[o.pay] || 0) + o.total; });
     const opts = d.duties.map((x) => `<option value="${esc(x.id)}"${x.id === d.where.id ? ' selected' : ''}>${esc(Fmt.shortDate(x.date))} ${esc(x.location ? x.location + ' ' : '')}${esc(x.name)}${x.date > d.today ? '（還沒到）' : ''}</option>`).join('');
     body.innerHTML = `
-      ${back}
+      ${backHtml()}
       <h2>🧾 現場收銀</h2>
       ${flash || ''}
       <label class="form-row cash-where"><span>場次</span><select class="input" data-where>${opts}<option value="-"${d.where.id ? '' : ' selected'}>其他（不是出攤，今天）</option></select></label>
@@ -531,7 +532,7 @@
       </table></div>` : ''}
       <div class="admin-actions">
         <button type="button" class="btn btn-primary" data-csv>⬇️ 下載 Excel</button>
-        ${d.where.id ? `<a class="btn" href="#/admin/shop/stall/${encodeURIComponent(d.where.id)}">📋 出攤銷售統計（盤點）</a>` : ''}
+        ${d.where.id && !isCashier() ? `<a class="btn" href="#/admin/shop/stall/${encodeURIComponent(d.where.id)}">📋 出攤銷售統計（盤點）</a>` : ''}
       </div>
       <p class="hint">只是看和下載，不會鎖住；回收銀還可以繼續賣、改。Excel 檔是 CSV 格式，用 Excel 直接打得開。</p>`;
     body.querySelector('[data-back]').addEventListener('click', () => { render(body, guard, d, ''); window.scrollTo(0, 0); });

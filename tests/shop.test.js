@@ -1183,3 +1183,28 @@ test('📷 條碼：商品、規格各記一個；不能重複、格式要對；
   const back = ok(call('adminShopSaveProduct', { product: { id: tea.id, name: '花茶', price: '', options: { label: '口味', options: [{ name: '玫瑰', was: '玫瑰', price: '100', barcode: '4710000000028' }, { name: '洋甘菊', was: '洋甘菊', price: '120', barcode: '4710000000035' }] } } })).product;
   assert.equal(back.options.options[1].barcode, '4710000000035');
 });
+
+test('🧾 收銀帳號：只能用現場收銀（賣、改、取消現場收銀的單、記條碼），其他後台都不行（2026/12/8）', () => {
+  const { env, call, ok, tofu, order } = setup();
+  ok(call('adminSaveAccount', { account: { account: '出攤員工甲', role: '收銀', password: 'abc12345' } }));
+  const tok = env.post({ action: 'adminLogin', account: '出攤員工甲', password: 'abc12345' }).data.token;
+  const as = (action, body) => env.post(Object.assign({ action, token: tok }, body));
+  ok(as('adminShopCash', {}));
+  const sale = ok(as('adminShopCashSave', { dutyId: '', items: [{ id: tofu.id, qty: 2 }], pay: '現場' })).order;
+  ok(as('adminShopCashSave', { dutyId: '', orderId: sale.id, items: [{ id: tofu.id, qty: 3 }], pay: 'LINE Pay' }));
+  ok(as('adminShopBarcodeSet', { id: tofu.id, option: '', barcode: '4710000000011' }));
+  ok(as('adminMembers', {}));
+  // 不能改付款、取貨；只能取消
+  assert.equal(as('adminShopOrderSet', { orderId: sale.id, paid: false }).error.code, 'FORBIDDEN');
+  ok(as('adminShopOrderSet', { orderId: sale.id, cancel: true, paid: false }));
+  const s2 = ok(call('adminShopAllOrders', {}));
+  assert.ok(s2.orders.find((o) => o.id === sale.id) === undefined || s2.orders.find((o) => o.id === sale.id).paid !== false);
+  // 團購訂單不能動
+  const web = order({ name: '測試甲', source: '官方 LINE', items: [{ id: tofu.id, qty: 1 }] });
+  assert.equal(web.ok, true, JSON.stringify(web.error));
+  assert.equal(as('adminShopOrderSet', { orderId: web.data.order.id, cancel: true }).error.code, 'FORBIDDEN');
+  // 其他後台都不行
+  ['adminShop', 'adminShopStock', 'adminShopSaveProduct', 'adminShopLedger', 'adminShopStall', 'adminRecent', 'adminDutyList', 'adminAccounts', 'adminStats'].forEach((a) => {
+    assert.equal(as(a, { product: { name: 'x', price: 1 } }).error.code, 'FORBIDDEN', a);
+  });
+});

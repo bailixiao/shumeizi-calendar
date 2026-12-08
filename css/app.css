@@ -2562,6 +2562,7 @@ span.shop-thumb { cursor: default; }
 .shop-photo-del { position: absolute; top: -6px; right: -6px; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 1rem; line-height: 1; cursor: pointer; }
 .shop-opt-row { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; padding-right: 28px; }
 .shop-opt-row .shop-photo-del { top: 50%; right: 0; transform: translateY(-50%); }
+.shop-opt-top .shop-photo-del { position: static; flex: none; width: 36px; height: 36px; font-size: 1.2rem; } /* 刪除這個選項：放在選項名稱旁邊（原本跑到視窗右上角疊在一起） */
 /* 團購頁的「查我的團購」：大按鈕，左邊圖示、中間兩行字、右邊箭頭 */
 .shop-mine-btn { display: flex; align-items: center; gap: 12px; margin: 14px 0 10px; padding: 10px 16px; text-align: left; text-decoration: none; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--ok); box-shadow: 0 1px 2px rgba(34, 48, 47, .06); }
 .shop-mine-btn:hover { text-decoration: none; background: var(--ok-soft); }
@@ -3185,5 +3186,6 @@ body.has-scan { overflow: hidden; }
   body.print-labels .label-card { height: 34mm; }
 }
 .barcode-in { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
-.barcode-in .input { flex: 1; min-width: 0; }
+.barcode-in .input { flex: 1; min-width: 0; width: 0; }
+.shop-opt-block { min-width: 0; grid-template-columns: minmax(0, 1fr); } /* 規格區塊：照畫面寬度縮，窄的手機不會被撐出去 */
 .scan.is-over { z-index: 95; } /* 從修改商品視窗打開：蓋在視窗（90）上面 */

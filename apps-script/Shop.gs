@@ -59,7 +59,7 @@ function shopOptions_(p, withCost) {
   var num = function (x) { return x === '' || x === null || x === undefined ? null : Number(x); };
   return {
     label: String(v.label || '規格'),
-    options: v.options.map(function (o) { var out = { name: String(o.name), price: num(o.price) }; if (withCost) out.cost = num(o.cost); return out; })
+    options: v.options.map(function (o) { var out = { name: String(o.name), price: num(o.price) }; if (withCost) { out.cost = num(o.cost); if (o.barcode) out.barcode = String(o.barcode); } return out; })
   };
 }
 
@@ -73,7 +73,7 @@ function shopProductOut_(p) {
     id: p['商品ID'], name: p['名稱'], price: Number(p['價格']) || 0, unit: p['單位'] || '', description: p['說明'] || '',
     photo: p['照片'] || '', active: p['啟用'] !== '否', order: Number(p['排序']) || 0,
     cost: p['成本'] === '' || p['成本'] === undefined || p['成本'] === null ? null : Number(p['成本']), // 成本（只給後台）
-    photos: shopPhotos_(p), options: shopOptions_(p, true), code: p['編號'] || '', category: p['分類'] || ''
+    photos: shopPhotos_(p), options: shopOptions_(p, true), code: p['編號'] || '', category: p['分類'] || '', barcode: p['條碼'] || ''
   };
 }
 
@@ -775,12 +775,18 @@ function adminShopSaveProduct_(body) {
       if (st !== st) errors.push('規格「' + n + '」的數量請填 0 以上的整數，或空白');
       else if (st !== null) wantStock[n] = st;
       if (o.was && String(o.was) !== n) renames.push([String(o.was), n]);
-      list.push({ name: n, price: pr === null ? '' : pr, cost: oc === null ? '' : oc });
+      var ob = barcodeClean_(o.barcode);
+      if (ob === null) errors.push('規格「' + n + '」的條碼只能英文、數字（4～30 字）');
+      list.push({ name: n, price: pr === null ? '' : pr, cost: oc === null ? '' : oc, barcode: ob || '' });
     });
     if (label.length > 10) errors.push('規格名稱太長（例：口味、大小）');
     if (list.length > SHOP_MAX_OPTIONS) errors.push('規格最多 ' + SHOP_MAX_OPTIONS + ' 個選項');
     opts = JSON.stringify({ label: label, options: list });
   }
+  var barcode = opts ? '' : barcodeClean_(p.barcode);
+  if (barcode === null) errors.push('條碼只能英文、數字（4～30 字）');
+  var myCodes = opts ? JSON.parse(opts).options.map(function (o) { return o.barcode; }).filter(Boolean) : [barcode].filter(Boolean);
+  if (myCodes.some(function (c, i) { return myCodes.indexOf(c) !== i; })) errors.push('同一個條碼填了兩次');
   if (!opts) {
     var st0 = stockOf(p.stock);
     if (st0 !== st0) errors.push('數量請填 0 以上的整數，或空白');
@@ -794,9 +800,11 @@ function adminShopSaveProduct_(body) {
     // 空白：照分類給 A001、B001⋯（沒分類＝001⋯）
     if (!code) code = p.id ? (findById_(rows, '商品ID', p.id) || {})['編號'] || nextProductCode_(rows, categoryPrefix_(category)) : nextProductCode_(rows, categoryPrefix_(category));
     if (rows.some(function (r) { return r['商品ID'] !== p.id && String(r['編號'] || '') === code; })) throw new ApiError_('VALIDATION', '商品沒有存檔', [{ message: '編號「' + code + '」已經有別的商品用了' }]);
+    var dup = myCodes.map(function (c) { var u = barcodeOwner_(rows, c, p.id || '-', null); return u ? '條碼「' + c + '」已經是「' + u + '」的了' : ''; }).filter(Boolean);
+    if (dup.length) throw new ApiError_('VALIDATION', '商品沒有存檔', dup.map(function (m) { return { message: m }; }));
     var values = { '名稱': name, '價格': String(price), '單位': cleanText_(p.unit), '說明': cleanText_(p.description), '照片': p.photo || '',
       '啟用': p.active === false ? '否' : '是', '排序': String(shopInt_(p.order) || 0), '成本': cost === '' ? '' : String(cost),
-      '更多照片': more.length ? JSON.stringify(more) : '', '規格': opts, '編號': code, '分類': category, '更新時間': now };
+      '更多照片': more.length ? JSON.stringify(more) : '', '規格': opts, '編號': code, '分類': category, '條碼': barcode || '', '更新時間': now };
     var row;
     if (p.id) {
       row = findById_(rows, '商品ID', p.id);

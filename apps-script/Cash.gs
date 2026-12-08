@@ -55,10 +55,10 @@ function adminShopCash_(body) {
   var avail = shopStockAvail_('');
   var products = readTable_(SHEETS.SHOP_PRODUCTS).filter(function (p) { return p['商品ID'] && p['啟用'] !== '否'; }).map(function (p) {
     var o = shopProductOut_(p);
-    var opt = shopOptions_(p);
+    var opt = shopOptions_(p, true);
     return {
-      id: o.id, code: o.code, name: o.name, unit: o.unit, photo: o.photo, category: o.category, order: o.order, price: stockVariantPrice_(p, opt ? opt.options[0].name : '').price,
-      options: opt ? opt.options.map(function (x) { return { name: x.name, price: stockVariantPrice_(p, x.name).price, left: avail[stockKeyOf_(o.id, x.name)] || 0 }; }) : null,
+      id: o.id, code: o.code, barcode: o.barcode, name: o.name, unit: o.unit, photo: o.photo, category: o.category, order: o.order, price: stockVariantPrice_(p, opt ? opt.options[0].name : '').price,
+      options: opt ? opt.options.map(function (x) { return { name: x.name, barcode: x.barcode || '', price: stockVariantPrice_(p, x.name).price, left: avail[stockKeyOf_(o.id, x.name)] || 0 }; }) : null,
       left: opt ? null : avail[o.id] || 0
     };
   }).sort(function (a, b) { return String(a.code).localeCompare(String(b.code), 'zh-Hant', { numeric: true }) || a.order - b.order; });
@@ -156,5 +156,65 @@ function adminShopCashSave_(body) {
     var out = shopOrderOut_(row, null, false, false);
     out.quick = quick;
     return { order: out, warnings: warnings, updated: !!existing };
+  });
+}
+
+// ---------- 📷 掃條碼（2026/12/8） ----------
+// 條碼：沒有規格的記在商品「條碼」欄，有規格的記在「規格」JSON 每個選項的 barcode。
+// 自己印的貼紙＝編號（有規格＝編號-第幾個規格），前端比對，不用存。
+
+/** 條碼整理：空白回 ''；不合格回 null */
+function barcodeClean_(v) {
+  var s = String(v === undefined || v === null ? '' : v).replace(/\s+/g, '');
+  if (!s) return '';
+  return /^[0-9A-Za-z.\-]{4,30}$/.test(s) ? s : null;
+}
+
+/** 這個條碼是誰的（商品名稱＋規格）；except＝{ id, option } 那一個不算（option 為 null＝整個商品都不算） */
+function barcodeOwner_(rows, code, exceptId, exceptOption) {
+  var hit = '';
+  rows.some(function (r) {
+    if (!r['商品ID']) return false;
+    var opt = shopOptions_(r, true);
+    if (opt) {
+      return opt.options.some(function (o) {
+        if (r['商品ID'] === exceptId && (exceptOption === null || exceptOption === o.name)) return false;
+        if (o.barcode === code) { hit = r['名稱'] + '（' + o.name + '）'; return true; }
+        return false;
+      });
+    }
+    if (r['商品ID'] === exceptId) return false;
+    if (String(r['條碼'] || '') === code) { hit = r['名稱']; return true; }
+    return false;
+  });
+  return hit;
+}
+
+/** body = { id, option, barcode }：在收銀頁把掃到的條碼記給商品（有規格的記給那個規格） */
+function adminShopBarcodeSet_(body) {
+  var code = barcodeClean_(body.barcode);
+  if (!code) throw new ApiError_('VALIDATION', '條碼只能英文、數字（4～30 字）');
+  return withSignupLock_(function () {
+    var rows = readTable_(SHEETS.SHOP_PRODUCTS);
+    var p = findById_(rows, '商品ID', String(body.id || ''));
+    if (!p) throw new ApiError_('NOT_FOUND', '找不到這個商品');
+    var option = String(body.option || '');
+    var owner = barcodeOwner_(rows, code, p['商品ID'], option);
+    if (owner) throw new ApiError_('VALIDATION', '這個條碼已經是「' + owner + '」的了');
+    var v = shopJson_(p['規格'], null);
+    var hasOpts = v && Array.isArray(v.options) && v.options.length;
+    if (hasOpts) {
+      var o = v.options.filter(function (x) { return String(x.name) === option; })[0];
+      if (!o) throw new ApiError_('VALIDATION', '請選規格');
+      o.barcode = code;
+      updateRow_(SHEETS.SHOP_PRODUCTS, p, { '規格': JSON.stringify(v), '更新時間': nowString_() });
+    } else {
+      if (option) throw new ApiError_('VALIDATION', '這個商品沒有規格');
+      updateRow_(SHEETS.SHOP_PRODUCTS, p, { '條碼': code, '更新時間': nowString_() });
+    }
+    writeDutyLog_('團購商品', '條碼｜' + p['名稱'] + (option ? '（' + option + '）' : '') + '＝' + code + adminTag_());
+    SpreadsheetApp.flush();
+    invalidateTable_(SHEETS.SHOP_PRODUCTS);
+    return { id: p['商品ID'], option: option, barcode: code };
   });
 }

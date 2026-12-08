@@ -1158,3 +1158,28 @@ test('⚡ 只記數量：照原價、不算買多優惠，標 quick；一筆一�
   const sales = ok(call('adminShopCash', { dutyId: '' })).sales;
   assert.deepEqual(sales.map((o) => o.quick).sort(), [false, true]);
 });
+
+test('📷 條碼：商品、規格各記一個；不能重複、格式要對；收銀頁不認得的條碼可以記給商品（2026/12/8）', () => {
+  const { call, ok, tofu } = setup();
+  ok(call('adminShopSaveProduct', { product: { id: tofu.id, name: '手工豆腐', price: '60', barcode: '4710000000011' } }));
+  const tea = ok(call('adminShopSaveProduct', { product: { name: '花茶', price: '', options: { label: '口味', options: [{ name: '玫瑰', price: '100', barcode: '4710000000028' }, { name: '洋甘菊', price: '120' }] } } })).product;
+  assert.equal(tea.options.options[0].barcode, '4710000000028');
+  // 重複、格式
+  assert.match(JSON.stringify(call('adminShopSaveProduct', { product: { name: '果乾', price: '50', barcode: '4710000000011' } }).error), /已經是「手工豆腐」的了/);
+  assert.match(JSON.stringify(call('adminShopSaveProduct', { product: { name: '果乾', price: '50', barcode: '條碼' } }).error), /條碼只能/);
+  // 改自己不算重複
+  ok(call('adminShopSaveProduct', { product: { id: tofu.id, name: '手工豆腐', price: '60', barcode: '4710000000011' } }));
+  // 收銀頁拿得到條碼
+  const d = ok(call('adminShopCash', { dutyId: '' }));
+  assert.equal(d.products.find((p) => p.id === tofu.id).barcode, '4710000000011');
+  assert.equal(d.products.find((p) => p.id === tea.id).options[0].barcode, '4710000000028');
+  // 記給規格
+  ok(call('adminShopBarcodeSet', { id: tea.id, option: '洋甘菊', barcode: '4710000000035' }));
+  assert.match(JSON.stringify(call('adminShopBarcodeSet', { id: tofu.id, option: '', barcode: '4710000000035' }).error), /洋甘菊/);
+  assert.match(JSON.stringify(call('adminShopBarcodeSet', { id: tea.id, option: '', barcode: '4710000000042' }).error), /規格/);
+  const d2 = ok(call('adminShopCash', { dutyId: '' }));
+  assert.equal(d2.products.find((p) => p.id === tea.id).options[1].barcode, '4710000000035');
+  // 存商品時沒帶條碼的規格會清掉；帶了就留著
+  const back = ok(call('adminShopSaveProduct', { product: { id: tea.id, name: '花茶', price: '', options: { label: '口味', options: [{ name: '玫瑰', was: '玫瑰', price: '100', barcode: '4710000000028' }, { name: '洋甘菊', was: '洋甘菊', price: '120', barcode: '4710000000035' }] } } })).product;
+  assert.equal(back.options.options[1].barcode, '4710000000035');
+});

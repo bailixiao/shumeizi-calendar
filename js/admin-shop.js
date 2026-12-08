@@ -50,6 +50,7 @@
     if (/^shop\/report/.test(sub)) return AdminStock.report(body, guard);
     const cash = String(sub || '').match(/^shop\/cash(?:\/([^?]+))?/); // 🧾 現場收銀（2026/12/6，js/admin-cash.js）
     if (cash) return AdminCash.show(body, guard, cash[1] ? decodeURIComponent(cash[1]) : '');
+    if (/^shop\/labels/.test(sub)) return AdminCash.labels(body, guard); // 🏷️ 印條碼貼紙（2026/12/8）
     const stall = String(sub || '').match(/^shop\/stall(?:\/([^?]+))?/);
     if (stall) return AdminStock.stall(body, guard, stall[1] ? decodeURIComponent(stall[1]) : '');
     if (/^shop\/import/.test(sub)) return AdminStock.importPage(body, guard);
@@ -165,6 +166,7 @@
         <a class="btn stock-btn is-in" href="#/admin/shop/stock/in">➕ 商品增加</a>
         <a class="btn stock-btn is-out" href="#/admin/shop/stock/out">➖ 商品減少</a>
         <a class="btn stock-btn is-cash" href="#/admin/shop/cash">🧾 現場收銀</a>
+        <a class="btn stock-btn is-label" href="#/admin/shop/labels">🏷️ 印條碼貼紙</a>
       </div>` : ''}
       <div class="seg shop-tabs">${[['stock', '📦 庫存'], ['groups', '🛒 團購'], ['records', '📜 進出紀錄'], ['orders', '📊 全部訂單']].map(([v, l]) => `<label class="seg-item"><input type="radio" name="shoptab" value="${v}"${state.tab === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div>
       ${state.tab === 'orders' ? '<div data-all-orders><p class="panel-empty">載入中⋯</p></div>' : state.tab === 'groups' ? `
@@ -542,7 +544,7 @@
     // 有規格：每個規格填售價、成本、數量（上面的價格、成本藏起來）；數量＝新增時初存、修改時改成這個數量（差多少記盤盈／盤虧）
     const stockOf = (o) => { const x = (v.variants || []).find((y) => y.option === o); return x ? String(x.stock) : ''; };
     const opt = { label: v.options ? v.options.label : '', rows: v.options ? v.options.options.map((o) => ({ name: o.name, was: o.name, price: o.price === null ? String(v.price) : String(o.price),
-      cost: o.cost !== null && o.cost !== undefined ? String(o.cost) : v.cost !== null && v.cost !== undefined ? String(v.cost) : '', stock: p ? stockOf(o.name) : '', stock0: p ? stockOf(o.name) : '' })) : [] };
+      cost: o.cost !== null && o.cost !== undefined ? String(o.cost) : v.cost !== null && v.cost !== undefined ? String(v.cost) : '', stock: p ? stockOf(o.name) : '', stock0: p ? stockOf(o.name) : '', barcode: o.barcode || '' })) : [] };
     const baseStock0 = p && !v.options ? String(v.stock || 0) : '';
     const m = Modal.open(`
       <form class="modal-form admin-form" novalidate>
@@ -560,6 +562,7 @@
             <label class="form-row"><span>成本（元，選填；只有後台看得到）</span><input class="input" name="cost" inputmode="numeric" maxlength="6" value="${esc(v.cost === null || v.cost === undefined ? '' : v.cost)}" placeholder="例：35" data-cost></label>
           </div>
           <p class="hint" data-margin></p>
+          <div class="form-row"><span>條碼（選填；擺攤掃條碼收銀用）</span><div class="barcode-in"><input class="input" name="barcode" maxlength="30" autocomplete="off" value="${esc(v.barcode || '')}" placeholder="包裝上的條碼數字"><button type="button" class="btn btn-small" data-scan-to="barcode">📷 掃</button></div></div>
           ${p ? `<label class="form-row"><span>目前庫存（改了會自動記盤盈／盤虧）</span><input class="input" name="stock" inputmode="numeric" maxlength="6" value="${esc(baseStock0)}" placeholder="例：20"></label>` : '<p class="hint">數量存好後在「商品增加」那一列填（買進的會自動記帳）。</p>'}
         </div>
         <p class="hint" data-opt-note hidden>有規格：售價、成本${p ? '、庫存' : ''}填在下面每個規格。</p>
@@ -622,10 +625,17 @@
           <label><span>售價</span><input class="input" data-opt="price" data-i="${i}" inputmode="numeric" maxlength="6" value="${esc(r.price)}" placeholder="元"></label>
           <label><span>成本</span><input class="input" data-opt="cost" data-i="${i}" inputmode="numeric" maxlength="6" value="${esc(r.cost)}" placeholder="元"></label>
           ${p && r.was ? `<label><span>庫存</span><input class="input" data-opt="stock" data-i="${i}" inputmode="numeric" maxlength="6" value="${esc(r.stock)}" placeholder="0"></label>` : ''}
-        </div></div>`).join('');
+        </div>
+        <div class="barcode-in"><input class="input" data-opt="barcode" data-i="${i}" maxlength="30" autocomplete="off" value="${esc(r.barcode || '')}" placeholder="條碼（選填）" aria-label="條碼"><button type="button" class="btn btn-small" data-scan-opt="${i}">📷 掃</button></div></div>`).join('');
       box2.querySelectorAll('[data-opt]').forEach((x) => x.addEventListener('input', () => { opt.rows[Number(x.dataset.i)][x.dataset.opt] = x.value; if (x.dataset.opt === 'name') syncBase(); }));
+      box2.querySelectorAll('[data-scan-opt]').forEach((b) => b.addEventListener('click', () => scanInto((code) => { const i = Number(b.dataset.scanOpt); opt.rows[i].barcode = code; box2.querySelector(`[data-opt="barcode"][data-i="${i}"]`).value = code; })));
       box2.querySelectorAll('[data-opt-del]').forEach((b) => b.addEventListener('click', () => { opt.rows.splice(Number(b.dataset.optDel), 1); drawOpts(); syncBase(); }));
     };
+    // 📷 掃一個條碼填進去（2026/12/8）
+    const scanInto = (set) => {
+      BarcodeScan.open({ title: '掃商品的條碼', doneText: '返回', onCode: (code, s) => { s.hit(true); set(code); s.close(); } });
+    };
+    f.querySelector('[data-scan-to]').addEventListener('click', () => scanInto((code) => { f.elements.barcode.value = code; }));
     // 有規格時藏起上面的價格、成本、數量
     const syncBase = () => {
       const has = opt.rows.some((r) => r.name.trim());
@@ -679,9 +689,9 @@
       try {
         const saved = await Api.admin('adminShopSaveProduct', { product: {
           id: p ? p.id : '', code: f.elements.code.value.trim(), category: f.elements.category.value.trim(), name: f.elements.name.value, unit: f.elements.unit.value,
-          ...(opt.rows.some((r) => r.name.trim()) ? { price: '', cost: '' } : { price: f.elements.price.value.trim(), cost: f.elements.cost.value.trim(), stock: f.elements.stock && f.elements.stock.value.trim() !== baseStock0 ? f.elements.stock.value.trim() : '' }),
+          ...(opt.rows.some((r) => r.name.trim()) ? { price: '', cost: '' } : { price: f.elements.price.value.trim(), cost: f.elements.cost.value.trim(), barcode: f.elements.barcode.value.trim(), stock: f.elements.stock && f.elements.stock.value.trim() !== baseStock0 ? f.elements.stock.value.trim() : '' }),
           description: f.elements.description.value, photo: photos[0] || '', photos: photos.slice(1), order: f.elements.order.value.trim(), active: f.elements.active ? f.elements.active.checked : true,
-          options: { label: f.elements.optLabel.value.trim(), options: opt.rows.filter((r) => r.name.trim()).map((r) => ({ name: r.name.trim(), was: r.was || '', price: String(r.price).trim(), cost: String(r.cost).trim(), stock: String(r.stock).trim() !== r.stock0 ? String(r.stock).trim() : '' })) }
+          options: { label: f.elements.optLabel.value.trim(), options: opt.rows.filter((r) => r.name.trim()).map((r) => ({ name: r.name.trim(), was: r.was || '', price: String(r.price).trim(), cost: String(r.cost).trim(), barcode: String(r.barcode || '').trim(), stock: String(r.stock).trim() !== r.stock0 ? String(r.stock).trim() : '' })) }
         } });
         Busy.hide();
         m.close();

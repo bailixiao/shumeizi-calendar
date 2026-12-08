@@ -21,6 +21,7 @@
   // 收銀方式（2026/12/6）：cart＝一筆一筆結帳、quick＝⚡ 只記數量（點品項按數量就記，照原價）；記在這台裝置
   let mode = (() => { try { return localStorage.getItem('cashMode') === 'quick' ? 'quick' : 'cart'; } catch (e) { return 'cart'; } })();
   let quickPay = '現場'; // 只記數量的付款方式（切一次，之後都照它）
+  let scan = null; // 📷 掃條碼的相機（開著的話，收銀頁重畫後換新的處理函式）
 
   // ---------- 買多優惠（和 js/shop.js、apps-script/Promo.gs 同一個算法；存檔以伺服器為準） ----------
   function promoBest(prices, tiers) {
@@ -128,7 +129,7 @@
       ${quickOn() ? `<div class="cash-quick">
         <div class="form-row"><span>付款（之後記的都算這個）</span><div class="seg">${PAYS.map(([v, l]) => `<label class="seg-item"><input type="radio" name="quickpay" value="${v}"${quickPay === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
         <p class="hint">點商品 → 按數量，馬上記下來（照原價，不算買多優惠）。記錯了在下面「這場賣的」按「取消這筆」。</p></div>` : ''}
-      <input class="input cash-q" type="search" data-q placeholder="🔍 找商品（名稱、編號）" value="${esc(q)}">
+      <div class="cash-search"><input class="input cash-q" type="search" data-q placeholder="🔍 找商品（名稱、編號）" value="${esc(q)}"><button type="button" class="btn cash-scan-btn" data-scan>📷 掃條碼</button></div>
       <div class="cash-grid" data-grid></div>
       <section class="cash-cart" data-cart${quickOn() ? ' hidden' : ''}></section>
       <div class="cash-bar" data-bar></div>` : '<p class="hint">唯讀帳號只能看。</p>'}
@@ -218,8 +219,9 @@
         if (!guard(e)) alert((e.message || '沒有記下來') + (e.details ? '\n' + e.details.map((x) => x.message).join('\n') : ''));
       }
     };
-    const quickQty = (p, option) => {
+    const quickQty = (p, option) => new Promise((done) => {
       const price = priceOf(p, option);
+      let busy = false;
       const m = Modal.open(`
         <div class="modal-form">
           <h2 class="modal-title">${esc(p.name)}${option ? '（' + esc(option) + '）' : ''}</h2>
@@ -230,30 +232,140 @@
             <button type="button" class="btn btn-block btn-primary" data-other-go>記下</button>
             <button type="button" class="btn btn-block" data-close>返回</button>
           </div>
-        </div>`);
+        </div>`, () => { if (!busy) done(false); });
+      const go = async (n) => { busy = true; m.close(); await quickSave(p, option, n); done(true); };
       m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
-      m.el.querySelectorAll('[data-n]').forEach((x) => x.addEventListener('click', () => { buzz(); m.close(); quickSave(p, option, Number(x.dataset.n)); }));
+      m.el.querySelectorAll('[data-n]').forEach((x) => x.addEventListener('click', () => { buzz(); go(Number(x.dataset.n)); }));
       m.el.querySelector('[data-other-go]').addEventListener('click', () => {
         const n = Number(m.el.querySelector('[data-other]').value);
         if (!Number.isInteger(n) || n <= 0) { m.el.querySelector('[data-other]').focus(); return; }
-        m.close(); quickSave(p, option, n);
+        go(n);
       });
-    };
-    grid.addEventListener('click', (ev) => {
-      const b = ev.target.closest('[data-add]');
-      if (!b) return;
-      const p = prod(b.dataset.add);
-      if (!p.options) { if (quickOn()) quickQty(p, ''); else add(p.id, ''); return; }
-      // 有規格：選一個
+    });
+    // 有規格：選一個（回傳選的規格，沒選＝null）
+    const pickOption = (p) => new Promise((done) => {
+      let picked = null;
       const m = Modal.open(`
         <div class="modal-form">
           <h2 class="modal-title">${esc(p.name)}</h2>
           <div class="cash-opts">${p.options.map((o) => { const n = cart.lines.filter((l) => l.id === p.id && l.option === o.name).reduce((s, l) => s + l.qty, 0); return `<button type="button" class="btn cash-opt${o.left - n <= 0 ? ' is-out' : ''}" data-opt="${esc(o.name)}"><b>${esc(o.name)}</b><small>${money(o.price)}・剩 ${o.left - n}${n ? `・這筆 ${n}` : ''}</small></button>`; }).join('')}</div>
           <div class="modal-actions"><button type="button" class="btn btn-block" data-close>返回</button></div>
-        </div>`);
+        </div>`, () => done(picked));
       m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
-      m.el.querySelectorAll('[data-opt]').forEach((x) => x.addEventListener('click', () => { m.close(); if (quickOn()) quickQty(p, x.dataset.opt); else add(p.id, x.dataset.opt); }));
+      m.el.querySelectorAll('[data-opt]').forEach((x) => x.addEventListener('click', () => { picked = x.dataset.opt; m.close(); }));
     });
+    // 選好商品（＋規格）之後：一筆一筆＝加 1 個；只記數量＝按數量
+    const take = async (p, option) => {
+      if (quickOn()) return quickQty(p, option);
+      add(p.id, option);
+      return true;
+    };
+    grid.addEventListener('click', async (ev) => {
+      const b = ev.target.closest('[data-add]');
+      if (!b) return;
+      const p = prod(b.dataset.add);
+      if (!p.options) { take(p, ''); return; }
+      const o = await pickOption(p);
+      if (o !== null) take(p, o);
+    });
+
+    // ---------- 📷 掃條碼 ----------
+    // 認得：原廠條碼（商品／規格的 barcode）、自己印的貼紙（編號；有規格＝編號-第幾個，只有編號就問規格）
+    const codeMap = {};
+    const put = (code, p, option) => { BarcodeScan.keysOf(code).forEach((k) => { if (!codeMap[k]) codeMap[k] = { p, option }; }); };
+    d.products.forEach((p) => {
+      if (p.options) p.options.forEach((o, i) => { if (o.barcode) put(o.barcode, p, o.name); if (p.code) put(p.code + '-' + (i + 1), p, o.name); });
+      else if (p.barcode) put(p.barcode, p, '');
+    });
+    d.products.forEach((p) => { if (p.code) put(p.code, p, p.options ? null : ''); });
+    const lookup = (code) => { for (const k of BarcodeScan.keysOf(code)) if (codeMap[k]) return codeMap[k]; return null; };
+    const cartFoot = () => {
+      if (!scan) return null;
+      if (quickOn()) return scan.foot(`<p class="scan-cart muted">掃到商品 → 按數量就記下（${esc(payLabel(quickPay))}）。</p>`);
+      const c = calc();
+      const el = scan.foot(c.count ? `<p class="scan-cart">這筆 <b>${c.count}</b> 件・<b>${money(c.total)}</b></p>${cart.lines.map((l) => { const p = prod(l.id); return p ? `<span class="scan-line">${esc(p.name)}${l.option ? '（' + esc(l.option) + '）' : ''}×${l.qty}</span>` : ''; }).join('')}` : '<p class="scan-cart muted">對準商品的條碼，掃到一次加 1 個。好了按「完成」去結帳。</p>');
+      return el;
+    };
+    // 不認得的條碼：記給哪個商品
+    const assign = (code) => new Promise((done) => {
+      let saved = null;
+      const rows = [];
+      d.products.forEach((p) => { if (p.options) p.options.forEach((o) => rows.push({ p, option: o.name, has: o.barcode })); else rows.push({ p, option: '', has: p.barcode }); });
+      const m = Modal.open(`
+        <div class="modal-form">
+          <h2 class="modal-title">條碼 ${esc(code)} 是哪個商品？</h2>
+          <p class="modal-note">選一個，之後掃這個條碼就認得了。</p>
+          <input class="input" type="search" data-aq placeholder="🔍 找商品（名稱、編號）">
+          <div class="scan-assign" data-alist></div>
+          <div class="form-error" data-aerr hidden></div>
+          <div class="modal-actions"><button type="button" class="btn btn-block" data-close>返回</button></div>
+        </div>`, () => done(saved));
+      const list = m.el.querySelector('[data-alist]');
+      const draw = (w) => {
+        const words = w.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        list.innerHTML = rows.map((r, i) => ({ r, i })).filter(({ r }) => words.every((x) => (r.p.name + ' ' + r.p.code + ' ' + r.option).toLowerCase().indexOf(x) !== -1))
+          .map(({ r, i }) => `<button type="button" class="btn scan-assign-item" data-ai="${i}"><b>${esc(r.p.code ? r.p.code + ' ' : '')}${esc(r.p.name)}${r.option ? '（' + esc(r.option) + '）' : ''}</b>${r.has ? `<small>已經有條碼 ${esc(r.has)}，會換成新的</small>` : ''}</button>`).join('') || '<p class="panel-empty">找不到商品</p>';
+      };
+      draw('');
+      const aq = m.el.querySelector('[data-aq]');
+      aq.addEventListener('input', (ev) => { if (!ev.isComposing) draw(aq.value); });
+      aq.addEventListener('compositionend', () => draw(aq.value));
+      m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
+      list.addEventListener('click', async (ev) => {
+        const b = ev.target.closest('[data-ai]');
+        if (!b) return;
+        const r = rows[Number(b.dataset.ai)];
+        Busy.show('記下條碼⋯');
+        try {
+          const res = await Api.admin('adminShopBarcodeSet', { id: r.p.id, option: r.option, barcode: code });
+          Busy.hide();
+          AdminPage.clearMemo();
+          if (r.option) r.p.options.find((o) => o.name === r.option).barcode = res.barcode; else r.p.barcode = res.barcode;
+          put(res.barcode, r.p, r.option);
+          saved = r;
+          m.close();
+        } catch (e) {
+          Busy.hide();
+          if (e.code === 'UNAUTHORIZED') { m.close(); guard(e); return; }
+          const er = m.el.querySelector('[data-aerr]');
+          er.textContent = e.message || '沒有記下來';
+          er.hidden = false;
+        }
+      });
+    });
+    const onCode = async (code, s) => {
+      let hit = lookup(code);
+      if (!hit) {
+        s.hit(false);
+        s.flash(`❓ 查不到這個條碼<small>${esc(code)}</small>`, 'stay');
+        const ask = s.foot(`<p class="scan-cart">要把 <b>${esc(code)}</b> 記給商品嗎？</p><div class="scan-ask"><button type="button" class="btn btn-primary" data-yes>🏷️ 記給商品</button><button type="button" class="btn" data-no>繼續掃</button></div>`);
+        const yes = await new Promise((r) => { ask.querySelector('[data-yes]').onclick = () => r(true); ask.querySelector('[data-no]').onclick = () => r(false); });
+        s.flash('', '');
+        if (!yes) { cartFoot(); return; }
+        const r = await assign(code);
+        if (!r) { cartFoot(); return; }
+        s.flash(`🏷️ 記好了<small>${esc(r.p.name)}${r.option ? '（' + esc(r.option) + '）' : ''}</small>`, 'ok');
+        hit = { p: r.p, option: r.option };
+      }
+      let option = hit.option;
+      if (option === null) { option = await pickOption(hit.p); if (option === null) return; }
+      const name = hit.p.name + (option ? '（' + option + '）' : '');
+      if (quickOn()) {
+        s.hit(true);
+        s.flash(`📦 ${esc(name)}`, '');
+        await quickQty(hit.p, option);
+        return;
+      }
+      add(hit.p.id, option);
+      s.hit(true);
+      s.flash(`+1 ${esc(name)}<small>${money(priceOf(hit.p, option))}</small>`, 'ok');
+      cartFoot();
+    };
+    body.querySelector('[data-scan]').addEventListener('click', () => {
+      scan = BarcodeScan.open({ title: quickOn() ? '掃條碼（⚡ 只記數量）' : '掃條碼（掃到加 1 個）', onCode, onClose: () => { scan = null; const c = body.querySelector('[data-cart]'); if (c && !c.hidden && cart.lines.length) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+      cartFoot();
+    });
+    if (scan && scan.isOpen()) { scan.setHandler(onCode); if (quickOn()) cartFoot(); }
     const qi = body.querySelector('[data-q]');
     qi.addEventListener('input', (ev) => { if (ev.isComposing) return; q = qi.value; drawGrid(); });
     qi.addEventListener('compositionend', () => { q = qi.value; drawGrid(); });
@@ -348,9 +460,7 @@
           AdminPage.clearMemo();
           cart = newCart(cart.dutyId);
           const o = res.order;
-          const msg = res.warnings.length
-            ? AdminPage.notice('error', `${res.updated ? '改好了' : '賣出了'}：${esc(o.name)} ${money(o.total)}（${payLabel(o.pay)}），請注意`, res.warnings.map(esc).join('；'))
-            : AdminPage.notice('success', `${res.updated ? '改好了' : '賣出了'}：${esc(o.name)} ${money(o.total)}`, `${payLabel(o.pay)}・${o.items.map((it) => esc(it.name) + '×' + it.qty).join('、')}`);
+          const msg = saleNotice(res.warnings.length ? 'error' : 'success', `${res.updated ? '改好了' : '賣出了'}：${o.name} ${money(o.total)}`, o, res.warnings);
           buzz(res.warnings.length ? [30, 60, 30] : [20, 40, 20]);
           await reload(msg);
           toast(`${res.updated ? '💾 改好了' : '✅ 賣出了'}<b>${money(o.total)}</b><small>${payLabel(o.pay)}・${esc(o.name)}</small>`, res.warnings.length ? 'error' : '');
@@ -435,5 +545,83 @@
     });
   }
 
-  window.AdminCash = { show };
+  // 賣出了／改好了的提示：每一樣的單價、數量、小計（2026/12/8，使用者要看每個品項的價錢，不要只有總價）
+  function saleNotice(kind, title, o, warnings) {
+    const rows = o.items.map((it) => {
+      const sub = it.qty * (Number(it.price) || 0);
+      const dis = Number(it.discount) || 0;
+      return `<tr><td>${esc(it.name)}</td><td class="num">${it.gift ? '贈送' : money(it.price)}</td><td class="num">×${it.qty}</td><td class="num">${it.gift ? '0 元' : money(sub - dis)}${dis ? `<small>（原 ${money(sub)}）</small>` : ''}</td></tr>`;
+    }).join('');
+    const disc = (o.discounts || []).map((x) => `${esc(x.name)} −${x.discount}`).join('、');
+    return `<div class="notice notice-${kind}" role="status"><p><strong>${esc(title)}</strong></p>
+      <p>${esc(payLabel(o.pay))}${disc ? '・' + disc : ''}</p>
+      <table class="cash-notice-items"><tbody>${rows}</tbody><tfoot><tr><th colspan="3">合計</th><th class="num">${money(o.total)}</th></tr></tfoot></table>
+      ${warnings && warnings.length ? `<p>⚠️ ${warnings.map(esc).join('；')}</p>` : ''}</div>`;
+  }
+
+  // ---------- 🏷️ 印條碼貼紙（2026/12/8）：#/admin/shop/labels ----------
+  // 貼紙的條碼＝編號（有規格＝編號-第幾個規格）；收銀掃得到。
+  const labelQty = {}; // 'id|規格' → 張數（換頁還留著）
+  async function labels(body, guard) {
+    const top = '<a class="btn back-btn" href="#/admin/shop">‹ 回團購</a><h2>🏷️ 印條碼貼紙</h2>';
+    body.innerHTML = top + '<p class="panel-empty">載入中⋯</p>';
+    let d;
+    try { d = await Api.admin('adminShopCash', { dutyId: '' }, true); } catch (e) { guard(e, body); return; }
+    const rows = [];
+    d.products.forEach((p) => {
+      if (!p.code) return;
+      if (p.options) p.options.forEach((o, i) => rows.push({ key: p.id + '|' + o.name, code: p.code + '-' + (i + 1), title: p.name + '（' + o.name + '）', price: o.price, factory: o.barcode }));
+      else rows.push({ key: p.id + '|', code: p.code, title: p.name, price: p.price, factory: p.barcode });
+    });
+    let lq = '';
+    body.innerHTML = `${top}
+      <p class="hint">沒有條碼的商品（自己做的、分裝的），印貼紙貼上去，收銀時「📷 掃條碼」就掃得到。貼紙上的條碼＝編號（有規格的＝編號-第幾個，例：A001-2；規格順序改了要重印）。已經有原廠條碼的不用印。</p>
+      <div class="admin-actions no-print"><button type="button" class="btn btn-small" data-all1>沒有原廠條碼的各 1 張</button><button type="button" class="btn btn-small" data-all0>全部清成 0</button></div>
+      <input class="input cash-q no-print" type="search" data-lq placeholder="🔍 找商品（名稱、編號）">
+      <ul class="label-list no-print" data-llist></ul>
+      <div class="cash-bar no-print"><span data-lsum></span><button type="button" class="btn btn-primary" data-print>🖨️ 印出來</button></div>
+      <p class="hint no-print">按「印出來」會打開列印；手機可以選「存成 PDF」再拿去印。一般 A4 紙一頁 24 張（3 欄），剪下來用膠帶貼，或用 A4 貼紙。</p>
+      <div class="label-sheet" data-sheet></div>`;
+    const list = body.querySelector('[data-llist]');
+    const total = () => rows.reduce((n, r) => n + (labelQty[r.key] || 0), 0);
+    const drawSum = () => { body.querySelector('[data-lsum]').innerHTML = `共 <b>${total()}</b> 張`; };
+    const draw = () => {
+      const words = lq.trim().toLowerCase().split(/s+/).filter(Boolean);
+      list.innerHTML = rows.map((r, i) => ({ r, i })).filter(({ r }) => words.every((w) => (r.title + ' ' + r.code).toLowerCase().indexOf(w) !== -1)).map(({ r, i }) => `<li class="label-row">
+        <span><b>${esc(r.title)}</b><small>貼紙 ${esc(r.code)}・${money(r.price)}${r.factory ? '・有原廠條碼' : ''}</small></span>
+        <span class="cash-step"><button type="button" class="btn btn-small" data-l="${i}" data-d="-1" aria-label="少一張">−</button><b>${labelQty[r.key] || 0}</b><button type="button" class="btn btn-small" data-l="${i}" data-d="1" aria-label="多一張">＋</button></span>
+      </li>`).join('') || '<p class="panel-empty">找不到商品（沒有編號的不能印）</p>';
+      drawSum();
+    };
+    draw();
+    list.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-l]');
+      if (!b) return;
+      const r = rows[Number(b.dataset.l)];
+      labelQty[r.key] = Math.max(0, Math.min(99, (labelQty[r.key] || 0) + Number(b.dataset.d)));
+      b.parentNode.querySelector('b').textContent = labelQty[r.key];
+      drawSum();
+    });
+    const lqi = body.querySelector('[data-lq]');
+    lqi.addEventListener('input', (ev) => { if (ev.isComposing) return; lq = lqi.value; draw(); });
+    lqi.addEventListener('compositionend', () => { lq = lqi.value; draw(); });
+    body.querySelector('[data-all1]').addEventListener('click', () => { rows.forEach((r) => { if (!r.factory) labelQty[r.key] = Math.max(1, labelQty[r.key] || 0); }); draw(); });
+    body.querySelector('[data-all0]').addEventListener('click', () => { rows.forEach((r) => { labelQty[r.key] = 0; }); draw(); });
+    body.querySelector('[data-print]').addEventListener('click', async () => {
+      const items = [];
+      rows.forEach((r) => { for (let k = 0; k < (labelQty[r.key] || 0); k++) items.push({ code: r.code, title: r.title, sub: money(r.price) }); });
+      if (!items.length) { alert('先按 ＋ 選要印幾張'); return; }
+      Busy.show('做貼紙中⋯');
+      try {
+        await BarcodeScan.labels(body.querySelector('[data-sheet]'), items);
+        Busy.hide();
+        document.body.classList.add('print-labels');
+        const done = () => { document.body.classList.remove('print-labels'); window.removeEventListener('afterprint', done); };
+        window.addEventListener('afterprint', done);
+        setTimeout(() => window.print(), 50);
+      } catch (e) { Busy.hide(); alert(e.message || '做不出貼紙'); }
+    });
+  }
+
+  window.AdminCash = { show, labels };
 })();

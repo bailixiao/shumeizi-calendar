@@ -2697,7 +2697,7 @@ span.shop-thumb { cursor: default; }
 .shop-page:has(+ .shop-sumbar) { padding-bottom: calc(124px + env(safe-area-inset-bottom)); }
 
 /* ===== 團購後台：庫存（進出貨） ===== */
-.stock-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
+.stock-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
 .stock-btn { min-height: 52px; padding: 6px 8px; font-weight: 800; font-size: 1rem; text-align: center; justify-content: center; display: flex; align-items: center; text-decoration: none; white-space: nowrap; }
 .stock-btn:hover { text-decoration: none; }
 .stock-btn.is-in { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
@@ -3128,3 +3128,61 @@ span.shop-thumb { cursor: default; }
 .cash-toast small { font-weight: 400; opacity: .9; }
 .cash-toast.is-warn { background: #c0392b; }
 @media (prefers-reduced-motion: reduce) { .cash-item.is-bump, .cash-bar.is-bump, .cash-item.is-bump .cash-badge, .cash-float { animation: none; } .cash-float { display: none; } }
+
+/* 賣出了提示：每一樣的價錢（2026/12/8） */
+.cash-notice-items { width: 100%; margin: 6px 0 0; border-collapse: collapse; font-size: .95rem; }
+.cash-notice-items td, .cash-notice-items th { padding: 3px 4px; border-top: 1px solid rgba(0, 0, 0, .08); text-align: left; font-weight: 400; vertical-align: top; }
+.cash-notice-items .num { text-align: right; white-space: nowrap; }
+.cash-notice-items small { display: block; font-size: .78rem; opacity: .75; }
+.cash-notice-items tfoot th { font-weight: 800; border-top: 2px solid rgba(0, 0, 0, .2); }
+
+/* 📷 掃條碼（2026/12/8） */
+.stock-btn.is-label { background: #f4ecff; border-color: #c9b2ef; color: #4b2a85; }
+.cash-search { display: flex; gap: 8px; align-items: stretch; }
+.cash-search .cash-q { flex: 1; min-width: 0; }
+.cash-scan-btn { flex: none; background: var(--teal); color: var(--paper); border-color: var(--teal); font-weight: 800; white-space: nowrap; }
+.cash-scan-btn:active { transform: scale(.93); }
+body.has-scan { overflow: hidden; }
+.scan { position: fixed; inset: 0; z-index: 85; display: flex; flex-direction: column; background: #0d1416; color: #fff; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.scan-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; font-size: 1.1rem; }
+.scan-done { min-width: 84px; background: #fff; color: #0d1416; font-weight: 800; }
+.scan-view { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: #000; }
+.scan-view video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-frame { position: absolute; left: 10%; right: 10%; top: 32%; height: 30%; border: 3px solid rgba(255, 255, 255, .85); border-radius: 14px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35); pointer-events: none; }
+.scan-msg { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; font-size: .95rem; padding: 0 16px; text-shadow: 0 1px 3px #000; }
+.scan-msg.is-bad { top: 30%; bottom: auto; background: rgba(180, 30, 30, .9); padding: 14px; border-radius: 12px; margin: 0 16px; }
+.scan-flash { position: fixed; left: 50%; top: 22%; z-index: 86; transform: translate(-50%, -10px) scale(.9); opacity: 0; transition: opacity .15s, transform .15s; pointer-events: none;
+  min-width: 60%; max-width: 92%; padding: 14px 18px; border-radius: 16px; background: rgba(20, 30, 34, .92); font-size: 1.4rem; font-weight: 800; text-align: center; }
+.scan-flash.is-show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.scan-flash.is-ok { background: rgba(22, 128, 74, .95); }
+.scan-flash.is-stay, .scan-flash.is-bad { background: rgba(185, 40, 40, .95); }
+.scan-flash small { display: block; font-size: .95rem; font-weight: 600; opacity: .9; margin-top: 2px; overflow-wrap: anywhere; }
+.scan-foot { padding: 10px 14px 4px; max-height: 32vh; overflow: auto; }
+.scan-cart { margin: 0 0 6px; font-size: 1.05rem; }
+.scan-cart.muted { color: #b8c4c6; font-size: .95rem; }
+.scan-line { display: inline-block; margin: 0 6px 6px 0; padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, .14); font-size: .9rem; }
+.scan-ask { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.scan-type { display: flex; gap: 8px; padding: 6px 14px 10px; }
+.scan-type .input { flex: 1; min-width: 0; min-height: 40px; }
+.scan-assign { display: grid; gap: 6px; max-height: 46vh; overflow: auto; margin: 8px 0; }
+.scan-assign-item { text-align: left; display: block; }
+.scan-assign-item small { display: block; color: var(--ink-2); font-weight: 400; }
+
+/* 🏷️ 印條碼貼紙 */
+.label-list { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
+.label-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.label-row small { display: block; color: var(--ink-2); font-size: .85rem; }
+.label-sheet { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin-top: 12px; }
+.label-sheet:empty { display: none; }
+.label-card { border: 1px dashed #aaa; padding: 2mm; text-align: center; background: #fff; color: #000; break-inside: avoid; overflow: hidden; }
+.label-card svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.label-title { font-size: 9pt; font-weight: 700; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
+.label-sub { font-size: 9pt; }
+@media print {
+  body.print-labels * { visibility: hidden; }
+  body.print-labels .label-sheet, body.print-labels .label-sheet * { visibility: visible; }
+  body.print-labels .label-sheet { position: absolute; left: 0; top: 0; width: 100%; margin: 0; }
+  body.print-labels .label-card { height: 34mm; }
+}
+.barcode-in { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.barcode-in .input { flex: 1; min-width: 0; }

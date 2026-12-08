@@ -489,11 +489,13 @@
       o.discounts.forEach((x) => { off += Number(x.discount) || 0; });
       o.items.filter((it) => !it.gift).forEach((it) => {
         const k = it.name;
-        if (!byName[k]) byName[k] = { name: k, qty: 0, amount: 0 };
+        if (!byName[k]) byName[k] = { name: k, qty: 0, amount: 0, prices: [] };
         byName[k].qty += it.qty;
+        if (byName[k].prices.indexOf(Number(it.price)) === -1) byName[k].prices.push(Number(it.price));
         byName[k].amount += it.qty * it.price - (Number(it.discount) || 0);
       });
     });
+    Object.values(byName).forEach((x) => { x.prices.sort((a, b) => a - b); x.price = x.prices.length > 1 ? `${x.prices[0]}～${x.prices[x.prices.length - 1]}` : String(x.prices[0]); }); // 單價（改過價錢的寫範圍）
     const items = Object.values(byName).sort((a, b) => b.amount - a.amount || b.qty - a.qty);
     return { sales, pays, items, off, total: sales.reduce((s, o) => s + o.total, 0), qty: items.reduce((s, x) => s + x.qty, 0) };
   }
@@ -501,7 +503,8 @@
   function closeDay(body, guard, d) {
     const s = daySummary(d);
     const time = (o) => String(o.createdAt).slice(11, 16);
-    const itemsOf = (o) => o.items.map((it) => `${it.name}×${it.qty}`).join('、');
+    const itemsOf = (o) => o.items.map((it) => `${it.name} ${it.gift ? '贈送' : it.price + '元'}×${it.qty}`).join('、');
+    const lineAmt = (it) => (it.gift ? 0 : it.qty * (Number(it.price) || 0) - (Number(it.discount) || 0));
     body.innerHTML = `
       <button type="button" class="btn back-btn" data-back>‹ 回收銀</button>
       <h2>🏁 結束營業</h2>
@@ -517,14 +520,14 @@
       </div>
       <h3 class="admin-sub">每樣商品</h3>
       ${s.items.length ? `<div class="stock-table-wrap"><table class="stock-table cash-day-items">
-        <thead><tr><th>商品</th><th>數量</th><th>金額</th></tr></thead>
-        <tbody>${s.items.map((x) => `<tr><td class="name">${esc(x.name)}</td><td>${x.qty}</td><td>${money(x.amount)}</td></tr>`).join('')}</tbody>
-        <tfoot><tr><th>合計</th><td>${s.qty}</td><td>${money(s.total)}</td></tr></tfoot>
+        <thead><tr><th>商品</th><th>單價</th><th>數量</th><th>金額</th></tr></thead>
+        <tbody>${s.items.map((x) => `<tr><td class="name">${esc(x.name)}</td><td>${esc(x.price)} 元</td><td>${x.qty}</td><td>${money(x.amount)}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><th>合計</th><td></td><td>${s.qty}</td><td>${money(s.total)}</td></tr></tfoot>
       </table></div>` : '<p class="panel-empty">這場還沒有收銀。</p>'}
       <h3 class="admin-sub">每一筆</h3>
       ${s.sales.length ? `<div class="stock-table-wrap"><table class="stock-table cash-day-sales">
         <thead><tr><th>時間</th><th>名字</th><th>品項</th><th>付款</th><th>金額</th></tr></thead>
-        <tbody>${s.sales.map((o) => `<tr><td>${esc(time(o))}</td><td>${esc(o.name)}</td><td class="name">${esc(itemsOf(o))}</td><td>${payLabel(o.pay)}</td><td>${money(o.total)}</td></tr>`).join('')}</tbody>
+        <tbody>${s.sales.map((o) => `<tr><td>${esc(time(o))}</td><td>${esc(o.name)}</td><td class="name">${o.items.map((it) => `<div class="cash-day-line"><span>${esc(it.name)}</span><small>${it.gift ? '贈送' : money(it.price)} ×${it.qty} ＝ ${money(lineAmt(it))}</small></div>`).join('')}</td><td>${payLabel(o.pay)}</td><td>${money(o.total)}</td></tr>`).join('')}</tbody>
       </table></div>` : ''}
       <div class="admin-actions">
         <button type="button" class="btn btn-primary" data-csv>⬇️ 下載 Excel</button>
@@ -537,9 +540,11 @@
         ['【植素園】現場收銀日結'], ['日期', d.where.date], ['場次', d.where.label], [],
         ['營業額', s.total], ['筆數', s.sales.length], ['件數', s.qty], ['優惠和折扣少收', s.off], [],
         ['付款方式', '筆數', '金額'], ...s.pays.map((p) => [p.l.replace(/^\S+\s/, ''), p.n, p.total]), [],
-        ['商品', '數量', '金額'], ...s.items.map((x) => [x.name, x.qty, x.amount]), ['合計', s.qty, s.total], [],
+        ['商品', '單價', '數量', '金額'], ...s.items.map((x) => [x.name, x.price, x.qty, x.amount]), ['合計', '', s.qty, s.total], [],
         ['時間', '名字', '品項', '付款', '金額', '優惠折扣', '備註'],
-        ...s.sales.map((o) => [time(o), o.name, itemsOf(o), payLabel(o.pay).replace(/^\S+\s/, ''), o.total, o.discounts.map((x) => `${x.name} -${x.discount}`).join('、'), o.note || ''])
+        ...s.sales.map((o) => [time(o), o.name, itemsOf(o), payLabel(o.pay).replace(/^\S+\s/, ''), o.total, o.discounts.map((x) => `${x.name} -${x.discount}`).join('、'), o.note || '']), [],
+        ['每一筆明細'], ['時間', '名字', '品項', '單價', '數量', '小計（扣優惠）', '付款'],
+        ...[].concat(...s.sales.map((o) => o.items.map((it) => [time(o), o.name, it.name, it.gift ? 0 : it.price, it.qty, lineAmt(it), payLabel(o.pay).replace(/^\S+\s/, '')])))
       ];
       AdminStock.downloadCsv(`現場收銀日結_${d.where.date}.csv`, rows);
     });

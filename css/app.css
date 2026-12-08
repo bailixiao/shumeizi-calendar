@@ -3190,3 +3190,4 @@ body.has-scan { overflow: hidden; }
 .shop-opt-block { min-width: 0; grid-template-columns: minmax(0, 1fr); } /* 規格區塊：照畫面寬度縮，窄的手機不會被撐出去 */
 .scan.is-over { z-index: 95; } /* 從修改商品視窗打開：蓋在視窗（90）上面 */
 .shop-order .cash-notice-items { margin: 4px 0 10px; }
+.cash-day-line { display: flex; flex-direction: column; } .cash-day-line + .cash-day-line { margin-top: 4px; } .cash-day-line small { color: var(--ink-2); font-size: .82rem; white-space: nowrap; }

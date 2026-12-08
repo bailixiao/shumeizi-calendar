@@ -50,6 +50,11 @@
   const buzz = (p) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* 不能震就算了 */ } };
 
   let current = null;
+  // 聲音開關（記在這台裝置）
+  let soundOn = (() => { try { return localStorage.getItem('scanSound') !== 'off'; } catch (e) { return true; } })();
+
+  // 掃描框：畫面上的位置（佔 scan-view 的比例），只認框裡的條碼（攤位上旁邊的商品不會被掃到）
+  const BOX = { left: 0.08, right: 0.92, top: 0.3, bottom: 0.62 };
 
   function open(opts) {
     if (current) current.close();
@@ -57,23 +62,48 @@
     const wrap = document.createElement('div');
     wrap.className = 'scan' + (opts.over ? ' is-over' : ''); // over：從視窗（例：修改商品）裡打開的，要蓋在視窗上面
     wrap.innerHTML = `
-      <div class="scan-top"><b>📷 ${esc(opts.title || '掃條碼')}</b><button type="button" class="btn btn-small scan-done" data-scan-close>${esc(opts.doneText || '完成')}</button></div>
-      <div class="scan-view"><video playsinline muted autoplay></video><div class="scan-frame"></div><div class="scan-msg" data-scan-msg>開相機中⋯</div></div>
-      <div class="scan-flash" data-scan-flash hidden></div>
-      <div class="scan-foot" data-scan-foot></div>
-      <form class="scan-type" data-scan-type><input class="input" inputmode="numeric" autocomplete="off" placeholder="掃不到？打條碼數字" maxlength="30"><button type="submit" class="btn btn-small">送出</button></form>`;
+      <div class="scan-view">
+        <video playsinline muted autoplay></video>
+        <div class="scan-frame" data-scan-frame><i></i><i></i><i></i><i></i><span class="scan-laser"></span></div>
+        <div class="scan-msg" data-scan-msg>開相機中⋯</div>
+        <div class="scan-top">
+          <button type="button" class="scan-ic scan-x" data-scan-close aria-label="關掉相機">✕</button>
+          <b class="scan-title">${esc(opts.title || '掃條碼')}</b>
+          <span class="scan-tools">
+            <button type="button" class="scan-ic" data-scan-torch hidden aria-label="手電筒">🔦</button>
+            <button type="button" class="scan-ic" data-scan-sound aria-label="聲音">${soundOn ? '🔊' : '🔇'}</button>
+          </span>
+        </div>
+        <div class="scan-zoom" data-scan-zoom hidden><span>－</span><input type="range" aria-label="放大"><span>＋</span></div>
+        <div class="scan-flash" data-scan-flash hidden></div>
+      </div>
+      <div class="scan-sheet">
+        <div class="scan-foot" data-scan-foot></div>
+        <div class="scan-bottom">
+          <button type="button" class="btn scan-key" data-scan-key>⌨️ 打數字</button>
+          <button type="button" class="btn btn-primary scan-done" data-scan-done>${esc(opts.doneText || '完成')}</button>
+        </div>
+        <form class="scan-type" data-scan-type hidden><input class="input" inputmode="numeric" autocomplete="off" placeholder="條碼下面的數字" maxlength="30"><button type="submit" class="btn btn-small">送出</button></form>
+      </div>`;
     document.body.appendChild(wrap);
     document.body.classList.add('has-scan');
     const video = wrap.querySelector('video');
     const msg = wrap.querySelector('[data-scan-msg]');
     const flashEl = wrap.querySelector('[data-scan-flash]');
+    const frame = wrap.querySelector('[data-scan-frame]');
+    const footEl = wrap.querySelector('[data-scan-foot]');
     let handler = opts.onCode;
+    let footHandler = null;
     let stream = null;
+    let track = null;
     let closed = false;
     let paused = 0;
     let last = { code: '', at: 0 };
     let timer = null;
     let flashTimer = null;
+    let torchOn = false;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
     const api = {
       close() {
@@ -90,24 +120,49 @@
       pause() { paused++; },
       resume() { paused = Math.max(0, paused - 1); last.at = Date.now(); },
       setHandler(fn) { handler = fn; },
+      // 下面清單裡的按鈕（−／＋、結帳⋯）：收銀頁重畫後換新的
+      setFootHandler(fn) { footHandler = fn; },
       isOpen: () => !closed,
-      // kind：ok（綠）、bad（紅）、''（一般）
+      // kind：ok（綠）、stay／bad（紅，stay 不會自己消失）、''（一般）
       flash(html, kind) {
         flashEl.innerHTML = html;
         flashEl.className = 'scan-flash' + (kind ? ' is-' + kind : '');
-        flashEl.hidden = false;
+        flashEl.hidden = !html;
         void flashEl.offsetWidth;
-        flashEl.classList.add('is-show');
+        if (html) flashEl.classList.add('is-show');
         clearTimeout(flashTimer);
-        if (kind !== 'stay') flashTimer = setTimeout(() => flashEl.classList.remove('is-show'), kind === 'bad' ? 4000 : 1600);
+        if (kind !== 'stay') flashTimer = setTimeout(() => flashEl.classList.remove('is-show'), kind === 'bad' ? 4000 : 1400);
       },
-      foot(html) { wrap.querySelector('[data-scan-foot]').innerHTML = html; return wrap.querySelector('[data-scan-foot]'); },
+      foot(html) { footEl.innerHTML = html; return footEl; },
+      // 掃到的回饋：框變綠（或紅）、嗶一聲、震一下
+      hit(ok) {
+        if (soundOn) beep(ok);
+        buzz(ok ? 40 : [60, 60, 60]);
+        frame.classList.remove('is-ok', 'is-bad');
+        void frame.offsetWidth;
+        frame.classList.add(ok ? 'is-ok' : 'is-bad');
+        setTimeout(() => frame.classList.remove('is-ok', 'is-bad'), 700);
+      },
       el: wrap
     };
     current = api;
     const onHash = () => api.close();
     window.addEventListener('hashchange', onHash);
     wrap.querySelector('[data-scan-close]').addEventListener('click', () => api.close());
+    wrap.querySelector('[data-scan-done]').addEventListener('click', () => api.close());
+    footEl.addEventListener('click', (ev) => { if (footHandler) footHandler(ev, api); });
+    const soundBtn = wrap.querySelector('[data-scan-sound]');
+    soundBtn.addEventListener('click', () => {
+      soundOn = !soundOn;
+      soundBtn.textContent = soundOn ? '🔊' : '🔇';
+      try { localStorage.setItem('scanSound', soundOn ? 'on' : 'off'); } catch (e) { /* 存不了就算了 */ }
+      if (soundOn) beep(true);
+    });
+    const typeForm = wrap.querySelector('[data-scan-type]');
+    wrap.querySelector('[data-scan-key]').addEventListener('click', () => {
+      typeForm.hidden = !typeForm.hidden;
+      if (!typeForm.hidden) typeForm.querySelector('input').focus();
+    });
 
     const got = async (raw) => {
       const code = String(raw || '').trim();
@@ -116,51 +171,106 @@
       if (code === last.code && now - last.at < SAME_GAP) { last.at = now; return; }
       last = { code, at: now };
       paused++;
+      wrap.classList.add('is-busy');
       try { await handler(code, api); } catch (e) { api.flash(esc(e.message || '出錯了'), 'bad'); }
+      wrap.classList.remove('is-busy');
       paused = Math.max(0, paused - 1);
       last.at = Date.now();
     };
-    api.hit = (ok) => { beep(ok); buzz(ok ? 40 : [60, 60, 60]); };
 
-    wrap.querySelector('[data-scan-type]').addEventListener('submit', (ev) => {
+    typeForm.addEventListener('submit', (ev) => {
       ev.preventDefault();
-      const inp = ev.target.querySelector('input');
+      const inp = typeForm.querySelector('input');
       const v = inp.value.trim();
       inp.value = '';
       inp.blur();
+      typeForm.hidden = true;
       last = { code: '', at: 0 };
       got(v);
     });
+
+    // 框在影片裡的位置（影片用 object-fit: cover 放滿畫面，要換算）
+    const cropOf = () => {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const r = video.getBoundingClientRect();
+      if (!vw || !vh || !r.width || !r.height) return null;
+      const s = Math.max(r.width / vw, r.height / vh);
+      const ox = (r.width - vw * s) / 2;
+      const oy = (r.height - vh * s) / 2;
+      const x = Math.max(0, (r.width * BOX.left - ox) / s);
+      const y = Math.max(0, (r.height * BOX.top - oy) / s);
+      const w = Math.min(vw - x, (r.width * (BOX.right - BOX.left)) / s);
+      const h = Math.min(vh - y, (r.height * (BOX.bottom - BOX.top)) / s);
+      return w > 20 && h > 20 ? { x, y, w, h } : null;
+    };
+
+    // 手電筒、放大（手機支援才出現；多半是 Android）
+    const setupTools = () => {
+      try {
+        const caps = track.getCapabilities ? track.getCapabilities() : {};
+        if (caps.torch) {
+          const tb = wrap.querySelector('[data-scan-torch]');
+          tb.hidden = false;
+          tb.addEventListener('click', async () => {
+            torchOn = !torchOn;
+            try { await track.applyConstraints({ advanced: [{ torch: torchOn }] }); tb.classList.toggle('is-on', torchOn); } catch (e) { torchOn = !torchOn; }
+          });
+        }
+        if (caps.zoom && caps.zoom.max > caps.zoom.min) {
+          const zb = wrap.querySelector('[data-scan-zoom]');
+          const zi = zb.querySelector('input');
+          const st = track.getSettings ? track.getSettings() : {};
+          zi.min = caps.zoom.min;
+          zi.max = Math.min(caps.zoom.max, caps.zoom.min * 5 || 5);
+          zi.step = caps.zoom.step || 0.1;
+          zi.value = st.zoom || caps.zoom.min;
+          zb.hidden = false;
+          zi.addEventListener('input', () => { track.applyConstraints({ advanced: [{ zoom: Number(zi.value) }] }).catch(() => {}); });
+        }
+      } catch (e) { /* 沒有就算了 */ }
+    };
 
     (async () => {
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('這個瀏覽器不能開相機'), { name: 'NoCamera' });
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
         if (closed) { stream.getTracks().forEach((t) => t.stop()); return; }
+        track = stream.getVideoTracks()[0];
         video.srcObject = stream;
         await video.play().catch(() => {});
+        setupTools();
         msg.textContent = '載入掃碼程式⋯';
         const det = await getDetector();
         if (closed) return;
-        msg.textContent = '對準條碼';
+        msg.textContent = '把條碼放進框裡';
+        wrap.classList.add('is-ready');
         const loop = async () => {
           if (closed) return;
           if (!paused && video.readyState >= 2) {
             try {
-              const found = await det.detect(video);
+              const c = cropOf();
+              let src = video;
+              if (c) {
+                canvas.width = Math.round(c.w);
+                canvas.height = Math.round(c.h);
+                ctx.drawImage(video, c.x, c.y, c.w, c.h, 0, 0, canvas.width, canvas.height);
+                src = canvas;
+              }
+              const found = await det.detect(src);
               if (found && found.length) got(found[0].rawValue);
             } catch (e) { /* 這一張沒掃到 */ }
           }
-          timer = setTimeout(loop, 120);
+          timer = setTimeout(loop, 100);
         };
         loop();
       } catch (e) {
         if (closed) return;
         msg.classList.add('is-bad');
-        msg.textContent = e.name === 'NotAllowedError' ? '相機被拒絕了：到手機的設定允許這個網站用相機，再按一次「📷 掃條碼」。也可以在下面打條碼數字。'
-          : e.name === 'NotFoundError' ? '找不到相機。可以在下面打條碼數字。'
-          : e.name === 'NoCamera' ? '這個瀏覽器不能開相機。可以在下面打條碼數字。'
-          : '開不了相機或載入不了掃碼程式（要有網路）。可以在下面打條碼數字。';
+        msg.textContent = e.name === 'NotAllowedError' ? '相機被拒絕了：到手機的設定允許這個網站用相機，再按一次「📷 掃條碼」。也可以按下面「⌨️ 打數字」。'
+          : e.name === 'NotFoundError' ? '找不到相機。可以按下面「⌨️ 打數字」。'
+          : e.name === 'NoCamera' ? '這個瀏覽器不能開相機。可以按下面「⌨️ 打數字」。'
+          : '開不了相機或載入不了掃碼程式（要有網路）。可以按下面「⌨️ 打數字」。';
       }
     })();
     return api;

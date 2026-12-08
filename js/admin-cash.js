@@ -280,12 +280,42 @@
     });
     d.products.forEach((p) => { if (p.code) put(p.code, p, p.options ? null : ''); });
     const lookup = (code) => { for (const k of BarcodeScan.keysOf(code)) if (codeMap[k]) return codeMap[k]; return null; };
-    const cartFoot = () => {
+    // 相機下面的清單（像收銀 App 的購物車）：每一樣、單價、−／＋、小計；下面的大按鈕＝去結帳（幾件多少錢）
+    const cartFoot = (hl) => {
       if (!scan) return null;
-      if (quickOn()) return scan.foot(`<p class="scan-cart muted">掃到商品 → 按數量就記下（${esc(payLabel(quickPay))}）。</p>`);
+      const doneBtn = scan.el.querySelector('[data-scan-done]');
+      if (quickOn()) {
+        doneBtn.textContent = '完成';
+        return scan.foot(`<p class="scan-cart muted">⚡ 掃到商品 → 按數量就記下（${esc(payLabel(quickPay))}）。</p>`);
+      }
       const c = calc();
-      const el = scan.foot(c.count ? `<p class="scan-cart">這筆 <b>${c.count}</b> 件・<b>${money(c.total)}</b></p>${cart.lines.map((l) => { const p = prod(l.id); return p ? `<span class="scan-line">${esc(p.name)}${l.option ? '（' + esc(l.option) + '）' : ''}×${l.qty}</span>` : ''; }).join('')}` : '<p class="scan-cart muted">對準商品的條碼，掃到一次加 1 個。好了按「完成」去結帳。</p>');
+      doneBtn.innerHTML = c.count ? `🧾 去結帳・${c.count} 件・${money(c.total)}` : '完成';
+      if (!c.count) return scan.foot('<p class="scan-cart muted">把條碼放進框裡，掃到一次加 1 個。</p>');
+      let sum = 0;
+      const lis = cart.lines.map((l, i) => {
+        const p = prod(l.id);
+        if (!p) return '';
+        const pr = priceOf(p, l.option);
+        sum += pr * l.qty;
+        return `<li class="scan-li${hl === i ? ' is-new' : ''}"><span class="scan-li-name">${esc(p.name)}${l.option ? '（' + esc(l.option) + '）' : ''}<small>${money(pr)}</small></span>
+          <span class="cash-step"><button type="button" class="btn btn-small" data-sl="${i}" data-sd="-1" aria-label="少一個">−</button><b>${l.qty}</b><button type="button" class="btn btn-small" data-sl="${i}" data-sd="1" aria-label="多一個">＋</button></span>
+          <span class="scan-li-amt">${money(pr * l.qty)}</span></li>`;
+      }).join('');
+      const el = scan.foot(`<ul class="scan-lines">${lis}</ul>${sum > c.total ? `<p class="scan-cart muted">優惠、折扣 −${money(sum - c.total)}</p>` : ''}`);
+      if (hl !== undefined) { const li = el.querySelectorAll('.scan-li')[hl]; if (li) li.scrollIntoView({ block: 'nearest' }); }
       return el;
+    };
+    const footClick = (ev) => {
+      const b = ev.target.closest('[data-sl]');
+      if (!b) return;
+      const i = Number(b.dataset.sl);
+      const l = cart.lines[i];
+      if (!l) return;
+      l.qty = Math.min(99, l.qty + Number(b.dataset.sd));
+      if (l.qty <= 0) cart.lines.splice(i, 1);
+      buzz();
+      drawGrid(); drawCart();
+      cartFoot();
     };
     // 不認得的條碼：記給哪個商品
     const assign = (code) => new Promise((done) => {
@@ -360,13 +390,14 @@
       add(hit.p.id, option);
       s.hit(true);
       s.flash(`+1 ${esc(name)}<small>${money(priceOf(hit.p, option))}</small>`, 'ok');
-      cartFoot();
+      cartFoot(cart.lines.findIndex((l) => l.id === hit.p.id && l.option === option));
     };
     body.querySelector('[data-scan]').addEventListener('click', () => {
-      scan = BarcodeScan.open({ title: quickOn() ? '掃條碼（⚡ 只記數量）' : '掃條碼（掃到加 1 個）', onCode, onClose: () => { scan = null; const c = body.querySelector('[data-cart]'); if (c && !c.hidden && cart.lines.length) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+      scan = BarcodeScan.open({ title: quickOn() ? '⚡ 只記數量' : '🛒 掃到加 1 個', onCode, onClose: () => { scan = null; const c = body.querySelector('[data-cart]'); if (c && !c.hidden && cart.lines.length) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+      scan.setFootHandler(footClick);
       cartFoot();
     });
-    if (scan && scan.isOpen()) { scan.setHandler(onCode); if (quickOn()) cartFoot(); }
+    if (scan && scan.isOpen()) { scan.setHandler(onCode); scan.setFootHandler(footClick); if (quickOn()) cartFoot(); }
     const qi = body.querySelector('[data-q]');
     qi.addEventListener('input', (ev) => { if (ev.isComposing) return; q = qi.value; drawGrid(); });
     qi.addEventListener('compositionend', () => { q = qi.value; drawGrid(); });

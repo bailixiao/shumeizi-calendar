@@ -3143,28 +3143,6 @@ span.shop-thumb { cursor: default; }
 .cash-search .cash-q { flex: 1; min-width: 0; }
 .cash-scan-btn { flex: none; background: var(--teal); color: var(--paper); border-color: var(--teal); font-weight: 800; white-space: nowrap; }
 .cash-scan-btn:active { transform: scale(.93); }
-body.has-scan { overflow: hidden; }
-.scan { position: fixed; inset: 0; z-index: 85; display: flex; flex-direction: column; background: #0d1416; color: #fff; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
-.scan-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; font-size: 1.1rem; }
-.scan-done { min-width: 84px; background: #fff; color: #0d1416; font-weight: 800; }
-.scan-view { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: #000; }
-.scan-view video { width: 100%; height: 100%; object-fit: cover; display: block; }
-.scan-frame { position: absolute; left: 10%; right: 10%; top: 32%; height: 30%; border: 3px solid rgba(255, 255, 255, .85); border-radius: 14px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35); pointer-events: none; }
-.scan-msg { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; font-size: .95rem; padding: 0 16px; text-shadow: 0 1px 3px #000; }
-.scan-msg.is-bad { top: 30%; bottom: auto; background: rgba(180, 30, 30, .9); padding: 14px; border-radius: 12px; margin: 0 16px; }
-.scan-flash { position: fixed; left: 50%; top: 22%; z-index: 86; transform: translate(-50%, -10px) scale(.9); opacity: 0; transition: opacity .15s, transform .15s; pointer-events: none;
-  min-width: 60%; max-width: 92%; padding: 14px 18px; border-radius: 16px; background: rgba(20, 30, 34, .92); font-size: 1.4rem; font-weight: 800; text-align: center; }
-.scan-flash.is-show { opacity: 1; transform: translate(-50%, 0) scale(1); }
-.scan-flash.is-ok { background: rgba(22, 128, 74, .95); }
-.scan-flash.is-stay, .scan-flash.is-bad { background: rgba(185, 40, 40, .95); }
-.scan-flash small { display: block; font-size: .95rem; font-weight: 600; opacity: .9; margin-top: 2px; overflow-wrap: anywhere; }
-.scan-foot { padding: 10px 14px 4px; max-height: 32vh; overflow: auto; }
-.scan-cart { margin: 0 0 6px; font-size: 1.05rem; }
-.scan-cart.muted { color: #b8c4c6; font-size: .95rem; }
-.scan-line { display: inline-block; margin: 0 6px 6px 0; padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, .14); font-size: .9rem; }
-.scan-ask { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.scan-type { display: flex; gap: 8px; padding: 6px 14px 10px; }
-.scan-type .input { flex: 1; min-width: 0; min-height: 40px; }
 .scan-assign { display: grid; gap: 6px; max-height: 46vh; overflow: auto; margin: 8px 0; }
 .scan-assign-item { text-align: left; display: block; }
 .scan-assign-item small { display: block; color: var(--ink-2); font-weight: 400; }
@@ -3188,6 +3166,67 @@ body.has-scan { overflow: hidden; }
 .barcode-in { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
 .barcode-in .input { flex: 1; min-width: 0; width: 0; }
 .shop-opt-block { min-width: 0; grid-template-columns: minmax(0, 1fr); } /* 規格區塊：照畫面寬度縮，窄的手機不會被撐出去 */
-.scan.is-over { z-index: 95; } /* 從修改商品視窗打開：蓋在視窗（90）上面 */
 .shop-order .cash-notice-items { margin: 4px 0 10px; }
 .cash-day-line { display: flex; flex-direction: column; } .cash-day-line + .cash-day-line { margin-top: 4px; } .cash-day-line small { color: var(--ink-2); font-size: .82rem; white-space: nowrap; }
+
+/* 📷 掃條碼畫面（2026/12/8 改版：參考常見收銀 App——全螢幕相機、四角框＋掃描線、只認框裡的、掃到框變綠、手電筒／放大、下面清單可以改數量） */
+body.has-scan { overflow: hidden; }
+.scan { position: fixed; inset: 0; z-index: 85; display: flex; flex-direction: column; background: #000; color: #fff; }
+.scan.is-over { z-index: 95; } /* 從修改商品視窗打開：蓋在視窗（90）上面 */
+.scan-view { position: relative; flex: 1 1 auto; min-height: 200px; overflow: hidden; }
+.scan-view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scan-top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 12px 18px; background: linear-gradient(rgba(0, 0, 0, .6), transparent); }
+.scan-title { flex: 1; min-width: 0; font-size: 1rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px #000; }
+.scan-tools { display: flex; gap: 8px; }
+.scan-ic { width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .18); color: #fff; font-size: 1.25rem; display: grid; place-items: center; cursor: pointer; backdrop-filter: blur(6px); }
+.scan-ic:active { transform: scale(.9); }
+.scan-ic.is-on { background: #ffd54a; }
+.scan-ic[hidden] { display: none; }
+/* 框：四個角＋上下跑的掃描線；框外變暗 */
+.scan-frame { position: absolute; left: 8%; right: 8%; top: 30%; bottom: 38%; border-radius: 16px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .45); pointer-events: none; transition: box-shadow .2s; }
+.scan-frame i { position: absolute; width: 34px; height: 34px; border: 5px solid #fff; transition: border-color .15s; }
+.scan-frame i:nth-child(1) { left: -3px; top: -3px; border-right: 0; border-bottom: 0; border-top-left-radius: 16px; }
+.scan-frame i:nth-child(2) { right: -3px; top: -3px; border-left: 0; border-bottom: 0; border-top-right-radius: 16px; }
+.scan-frame i:nth-child(3) { left: -3px; bottom: -3px; border-right: 0; border-top: 0; border-bottom-left-radius: 16px; }
+.scan-frame i:nth-child(4) { right: -3px; bottom: -3px; border-left: 0; border-top: 0; border-bottom-right-radius: 16px; }
+.scan-laser { position: absolute; left: 6%; right: 6%; top: 50%; height: 2px; background: #ff3b30; box-shadow: 0 0 10px 2px rgba(255, 59, 48, .7); opacity: 0; }
+.scan.is-ready .scan-laser { opacity: 1; animation: scan-laser 1.8s ease-in-out infinite alternate; }
+.scan.is-busy .scan-laser { animation-play-state: paused; opacity: .3; }
+@keyframes scan-laser { from { top: 10%; } to { top: 90%; } }
+.scan-frame.is-ok i { border-color: #34c759; }
+.scan-frame.is-ok { box-shadow: 0 0 0 9999px rgba(0, 0, 0, .45), inset 0 0 0 3px #34c759; }
+.scan-frame.is-bad i { border-color: #ff3b30; }
+.scan-msg { position: absolute; left: 16px; right: 16px; top: calc(62% + 14px); text-align: center; font-size: .95rem; text-shadow: 0 1px 3px #000; }
+.scan-msg.is-bad { top: 30%; background: rgba(180, 30, 30, .92); padding: 14px; border-radius: 12px; text-shadow: none; }
+.scan-zoom { position: absolute; left: 12%; right: 12%; bottom: 14px; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 999px; background: rgba(0, 0, 0, .45); }
+.scan-zoom input { flex: 1; accent-color: #fff; }
+.scan-zoom[hidden] { display: none; }
+.scan-flash { position: absolute; left: 50%; top: calc(30% - 70px); z-index: 2; transform: translate(-50%, 8px) scale(.92); opacity: 0; transition: opacity .15s, transform .18s cubic-bezier(.2, 1.4, .4, 1); pointer-events: none;
+  max-width: 88%; padding: 10px 18px; border-radius: 14px; background: rgba(20, 30, 34, .92); font-size: 1.25rem; font-weight: 800; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scan-flash.is-show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.scan-flash.is-ok { background: rgba(22, 128, 74, .96); }
+.scan-flash.is-stay, .scan-flash.is-bad { background: rgba(200, 40, 40, .96); white-space: normal; }
+.scan-flash small { display: block; font-size: .9rem; font-weight: 600; opacity: .9; }
+/* 下面的清單（白底，像收銀 App 的購物車） */
+.scan-sheet { flex: none; max-height: 46vh; display: flex; flex-direction: column; background: var(--paper); color: var(--ink); border-radius: 18px 18px 0 0; margin-top: -16px; position: relative; padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -6px 20px rgba(0, 0, 0, .3); }
+.scan-foot { overflow: auto; padding: 12px 14px 4px; min-height: 0; }
+.scan-foot:empty { display: none; }
+.scan-cart { margin: 0 0 6px; font-size: 1rem; }
+.scan-cart.muted { color: var(--ink-2); font-size: .95rem; }
+.scan-lines { list-style: none; margin: 0; padding: 0; }
+.scan-li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.scan-li:first-child { border-top: 0; }
+.scan-li.is-new { animation: scan-new .9s ease-out; }
+@keyframes scan-new { from { background: #c8f2d5; } to { background: transparent; } }
+.scan-li-name { flex: 1; min-width: 0; font-size: .95rem; }
+.scan-li-name small { display: block; color: var(--ink-2); font-size: .8rem; }
+.scan-li .cash-step b { min-width: 22px; text-align: center; }
+.scan-li-amt { min-width: 64px; text-align: right; font-weight: 700; font-size: .95rem; }
+.scan-ask { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.scan-bottom { display: flex; gap: 8px; padding: 10px 14px; }
+.scan-key { flex: none; }
+.scan-done { flex: 1; font-weight: 800; font-size: 1.05rem; }
+.scan-type { display: flex; gap: 8px; padding: 0 14px 12px; }
+.scan-type[hidden] { display: none; }
+.scan-type .input { flex: 1; min-width: 0; }
+@media (prefers-reduced-motion: reduce) { .scan.is-ready .scan-laser { animation: none; top: 50%; } }

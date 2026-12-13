@@ -1099,6 +1099,7 @@
         <h3 class="admin-sub">✅ ${d.prep.length > 1 || g.pickups.length ? '取貨名單' : '訂單名單'}</h3>
         ${tabs ? `<div class="seg shop-pickup-seg"><label class="seg-item"><input type="radio" name="pk" value="${ALL}"${state.pickup === ALL ? ' checked' : ''}><span>📋 全部（${d.orders.filter((o) => o.status !== '已取消').length}）</span></label>${d.prep.map((p) => `<label class="seg-item"><input type="radio" name="pk" value="${esc(p.key)}"${p.key === state.pickup ? ' checked' : ''}><span>${esc(p.pickup ? Fmt.shortDate(p.pickup.date) : p.label ? p.label.replace(/^\S+ /, '') : '出攤')}</span></label>`).join('')}${orphan.length ? `<label class="seg-item seg-warn"><input type="radio" name="pk" value="${ORPHAN}"${state.pickup === ORPHAN ? ' checked' : ''}><span>⚠️ 要換場次（${orphan.length}）</span></label>` : ''}</div>` : ''}
         ${state.pickup === ORPHAN ? '<p class="hint">這些訂單選的取貨場次已經拿掉了，按「改單」幫他們換場次（或改自取、配送）。</p>' : state.pickup === ALL ? '<p class="muted">這次團購的全部訂單（取消的排最後）</p>' : d.prep.length ? `<p class="muted">${esc(bucketLabel(g, d.prep.find((p) => p.key === state.pickup) || d.prep[0]))}</p>` : ''}
+        ${list.some((o) => o.status !== '已取消') ? `<div class="slip-bar"><button type="button" class="btn btn-small btn-primary" data-print-slips>🖨️ 印出貨單</button>${list.some((o) => o.status !== '已取消' && o.picked) ? '<label class="check"><input type="checkbox" data-slip-picked> 已取貨的也印</label>' : ''}<span class="hint" data-slip-n></span></div>` : ''}
         <input class="input" type="search" data-q placeholder="🔍 找名字（全部場次一起找）" value="${esc(state.q)}">${q ? `<p class="hint">在全部場次裡找「${esc(q)}」，清掉搜尋就回到這一場</p>` : ''}
         ${list.length ? `<ul class="shop-orders">${list.map((o) => `
           <li class="shop-order${o.status === '已取消' ? ' is-cancelled' : o.picked ? ' is-picked' : ''}">
@@ -1116,7 +1117,6 @@
               ${edit ? `<button type="button" class="btn btn-small" data-edit-order="${esc(o.id)}">改單</button><button type="button" class="btn btn-small" data-note="${esc(o.id)}">備註</button><button type="button" class="btn btn-small btn-quiet-danger" data-cancel="${esc(o.id)}">取消</button>` : ''}
             </div>`}
           </li>`).join('')}</ul>` : (q ? '<p class="panel-empty">全部場次都找不到這個名字</p>' : '<p class="panel-empty">這一場還沒有訂單</p>')}
-        ${list.some((o) => o.status !== '已取消') ? `<div class="slip-bar"><button type="button" class="btn btn-small btn-primary" data-print-slips>🖨️ 印出貨單</button>${list.some((o) => o.status !== '已取消' && o.picked) ? '<label class="check"><input type="checkbox" data-slip-picked> 已取貨的也印</label>' : ''}<span class="hint" data-slip-n></span></div>` : ''}
         ${d.prep.length && state.pickup !== ORPHAN && state.pickup !== ALL ? `<button type="button" class="btn btn-small" data-copy-pick>📋 複製${d.prep.length > 1 || g.pickups.length ? '這一區的取貨名單' : '訂單名單'}</button>` : ''}
         ${orphan.length && state.pickup !== ORPHAN ? `<div class="notice notice-error shop-orphan"><p>有 ${orphan.length} 張訂單的取貨場次已經拿掉了，不在上面任何一場裡。</p><button type="button" class="btn btn-small" data-go-orphan>⚠️ 看要換場次的訂單</button></div>` : ''}
       </section>`}`;

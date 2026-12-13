@@ -3242,3 +3242,33 @@ body.has-scan { overflow: hidden; }
 .scan-bottom .btn { min-height: 54px; }
 .scan-done { font-size: 1.1rem; }
 .scan-ask .btn { min-height: 50px; }
+
+/* 🖨️ 出貨單（2026/12/13）：A4 直式一頁 2 欄×3 列＝6 張，沿虛線剪開；品項多的佔 2 格或整欄 */
+.slip-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 10px 0; }
+.slip-bar .hint { margin: 0; }
+.slip-sheet { display: none; }
+@media print {
+  body.print-slips > *:not(.slip-sheet) { display: none !important; }
+  body.print-slips { background: #fff !important; margin: 0; padding: 0; }
+  body.print-slips .slip-sheet { display: block; color: #000; font-size: 9.5pt; line-height: 1.35; }
+  .slip-page { display: flex; height: 284mm; width: 198mm; break-after: page; page-break-after: always; overflow: hidden; }
+  .slip-page:last-child { break-after: auto; page-break-after: auto; }
+  .slip-col { width: 50%; display: flex; flex-direction: column; }
+  .slip { box-sizing: border-box; border: 1px dashed #999; padding: 3.5mm 4mm; display: flex; flex-direction: column; overflow: hidden; }
+  .slip-u1 { height: 33.333%; } .slip-u2 { height: 66.666%; } .slip-u3 { height: 100%; }
+  .slip-head { display: flex; justify-content: space-between; gap: 4px; font-size: 8.5pt; border-bottom: 1.5px solid #000; padding-bottom: 1mm; }
+  .slip-shop { font-weight: 700; }
+  .slip-who { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin-top: 1.5mm; }
+  .slip-who strong { font-size: 14pt; }
+  .slip-who span { font-size: 10pt; white-space: nowrap; }
+  .slip-where { margin: .5mm 0 1mm; font-size: 9pt; overflow-wrap: anywhere; }
+  .slip-items { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  .slip-items th { white-space: nowrap; font-weight: 400; font-size: 8pt; border-bottom: 1px solid #000; text-align: right; padding: .3mm 1mm; }
+  .slip-items td { border-bottom: 1px solid #ddd; padding: .4mm 1mm; text-align: right; white-space: nowrap; }
+  .slip-items th:first-child, .slip-items td:first-child { text-align: left; white-space: normal; width: 100%; }
+  .slip-disc td { color: #333; font-size: 8.5pt; }
+  .slip-total { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; margin-top: 1.2mm; font-size: 8.5pt; }
+  .slip-total strong { font-size: 12pt; white-space: nowrap; }
+  .slip-note { margin: 1mm 0 0; font-size: 8.5pt; overflow-wrap: anywhere; }
+  .slip-foot { margin-top: auto; display: flex; justify-content: space-between; gap: 4px; font-size: 8pt; color: #333; padding-top: 1mm; }
+}

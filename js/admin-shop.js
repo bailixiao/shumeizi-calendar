@@ -968,6 +968,56 @@
       `${i + 1}. ${o.name}：${itemsText(o.items)}｜${money(o.total)}｜${o.pay === '轉帳' ? '轉帳' + (o.last5 ? '（' + o.last5 + '）' : '') : o.pay === 'LINE Pay' ? 'LINE Pay' : '現場付'}${o.paid ? '・已付' : ''}${o.method === '配送' ? '｜' + (o.address || '') + (o.deliveryTime ? '（' + o.deliveryTime + '）' : '') : ''}${o.method !== '出攤' && o.phone ? '｜' + o.phone : ''}`)).join('\n');
   }
 
+  /** 🖨️ 出貨單（2026/12/13）：A4 直式一頁 2 欄×3 列＝6 張；品項多的佔 2 格或 3 格（整欄），照順序左右輪流排 */
+  const SLIP_ROWS = 9; // 1 格放得下幾行（品項、優惠；長地址、備註各算 1 行）
+  const slipRows = (o) => o.items.length + (o.discounts || []).length + (o.note ? 1 : 0) + (o.method === '配送' ? 1 : 0);
+  const slipUnits = (o) => slipRows(o) <= SLIP_ROWS ? 1 : slipRows(o) <= SLIP_ROWS * 2 + 5 ? 2 : 3;
+  function slipPages(orders) {
+    const pages = [];
+    orders.forEach((o) => {
+      const u = slipUnits(o);
+      let col = null; // 前面的頁還有空格就補進去（不浪費紙）；同一頁左右輪流放（一樣高放左邊）
+      pages.some((page) => (col = page.filter((c) => c.used + u <= 3).sort((a, b) => a.used - b.used)[0]));
+      if (!col) { const page = [{ used: 0, list: [] }, { used: 0, list: [] }]; pages.push(page); col = page[0]; }
+      col.used += u; col.list.push({ o, u });
+    });
+    return pages;
+  }
+  function slipHtml(g, o) {
+    const pk = g.pickups.find((x) => x.id === o.pickupId);
+    const where = o.method === '自取' ? `🏠 自取：${esc(o.spot)}${o.spotDate ? ' ' + esc(Fmt.shortDate(o.spotDate)) : ''}`
+      : o.method === '配送' ? `🚚 配送：${esc(o.address || '（沒填地址）')}${o.deliveryTime ? '（' + esc(o.deliveryTime) + '）' : ''}`
+      : pk ? `🌿 出攤取貨：${esc(pickupText(pk))}` : '🌿 出攤取貨';
+    const pay = o.pay === '轉帳' ? '轉帳' + (o.last5 ? '（末五碼 ' + esc(o.last5) + '）' : '') : o.pay === 'LINE Pay' ? 'LINE Pay' : o.method === '配送' ? '貨到付現' : '取貨付現';
+    const n = (v) => Number(v || 0).toLocaleString('zh-TW');
+    const qty = o.items.reduce((s, it) => s + (Number(it.qty) || 0), 0);
+    return `<div class="slip-head"><span class="slip-shop">${esc((window.SITE.shopWeb && window.SITE.shopWeb.name) || '團購')}・出貨單</span><span class="slip-no">${esc(String(o.createdAt || '').slice(0, 10).replace(/-/g, '/'))}　#${esc(String(o.id).slice(-6))}</span></div>
+      <div class="slip-who"><strong>${esc(o.name)}</strong>${o.phone ? `<span>${esc(o.phone)}</span>` : ''}</div>
+      <p class="slip-where">${where}</p>
+      <table class="slip-items"><thead><tr><th>品名</th><th>單價</th><th>數量</th><th>小計</th></tr></thead><tbody>
+        ${o.items.map((it) => `<tr><td>${it.gift ? '🎁 ' : ''}${esc(it.name)}</td><td>${it.gift ? '送的' : n(it.price)}</td><td>${it.qty}</td><td>${it.gift ? 0 : n(it.price * it.qty)}</td></tr>`).join('')}
+        ${(o.discounts || []).filter((x) => x.discount).map((x) => `<tr class="slip-disc"><td colspan="3">${x.code ? '🎟️ ' + esc(x.code) + ' ' : '🏷️ '}${esc(x.name)}</td><td>－${n(x.discount)}</td></tr>`).join('')}
+      </tbody></table>
+      <div class="slip-total"><span>共 ${qty} 件・${pay}・<b>${o.paid ? '已付款' : '未付款'}</b></span><strong>合計 ${n(o.total)} 元</strong></div>
+      ${o.note ? `<p class="slip-note">備註：${esc(o.note)}</p>` : ''}
+      <div class="slip-foot"><span>${esc(g.name)}</span><span>□ 已備貨　□ 已取貨</span></div>`;
+  }
+  function printSlips(g, orders) {
+    const old = document.querySelector('.slip-sheet');
+    if (old) old.remove();
+    const sheet = document.createElement('div');
+    sheet.className = 'slip-sheet';
+    sheet.innerHTML = slipPages(orders).map((page) => `<div class="slip-page">${page.map((c) => `<div class="slip-col">${c.list.map((x) => `<div class="slip slip-u${x.u}">${slipHtml(g, x.o)}</div>`).join('')}</div>`).join('')}</div>`).join('');
+    const style = document.createElement('style');
+    style.textContent = '@page { size: A4 portrait; margin: 6mm; }';
+    document.body.appendChild(sheet);
+    document.head.appendChild(style);
+    document.body.classList.add('print-slips');
+    const done = () => { document.body.classList.remove('print-slips'); sheet.remove(); style.remove(); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => window.print(), 50);
+  }
+
   async function copy(text, btn) {
     try { await navigator.clipboard.writeText(text); const t = btn.textContent; btn.textContent = '已複製 ✓'; setTimeout(() => { btn.textContent = t; }, 1500); } catch (e) { window.prompt('請複製下面的文字', text); }
   }
@@ -1066,6 +1116,7 @@
               ${edit ? `<button type="button" class="btn btn-small" data-edit-order="${esc(o.id)}">改單</button><button type="button" class="btn btn-small" data-note="${esc(o.id)}">備註</button><button type="button" class="btn btn-small btn-quiet-danger" data-cancel="${esc(o.id)}">取消</button>` : ''}
             </div>`}
           </li>`).join('')}</ul>` : (q ? '<p class="panel-empty">全部場次都找不到這個名字</p>' : '<p class="panel-empty">這一場還沒有訂單</p>')}
+        ${list.some((o) => o.status !== '已取消') ? `<div class="slip-bar"><button type="button" class="btn btn-small btn-primary" data-print-slips>🖨️ 印出貨單</button>${list.some((o) => o.status !== '已取消' && o.picked) ? '<label class="check"><input type="checkbox" data-slip-picked> 已取貨的也印</label>' : ''}<span class="hint" data-slip-n></span></div>` : ''}
         ${d.prep.length && state.pickup !== ORPHAN && state.pickup !== ALL ? `<button type="button" class="btn btn-small" data-copy-pick>📋 複製${d.prep.length > 1 || g.pickups.length ? '這一區的取貨名單' : '訂單名單'}</button>` : ''}
         ${orphan.length && state.pickup !== ORPHAN ? `<div class="notice notice-error shop-orphan"><p>有 ${orphan.length} 張訂單的取貨場次已經拿掉了，不在上面任何一場裡。</p><button type="button" class="btn btn-small" data-go-orphan>⚠️ 看要換場次的訂單</button></div>` : ''}
       </section>`}`;
@@ -1089,6 +1140,16 @@
     if (qi) { qi.addEventListener('input', (ev) => { clearTimeout(qt); if (!ev.isComposing) qt = setTimeout(runQ, 300); }); qi.addEventListener('compositionend', () => { clearTimeout(qt); qt = setTimeout(runQ, 50); }); }
     const cprep = body.querySelector('[data-copy-prep]');
     if (cprep) cprep.addEventListener('click', (ev) => copy(prepText(d), ev.target));
+    const ps = body.querySelector('[data-print-slips]');
+    if (ps) {
+      const pp = body.querySelector('[data-slip-picked]');
+      const slipList = () => list.filter((o) => o.status !== '已取消' && (!o.picked || (pp && pp.checked)));
+      const pages = () => slipPages(slipList()).length;
+      const count = () => { const l = slipList(); body.querySelector('[data-slip-n]').textContent = l.length ? `${l.length} 張・A4 ${pages()} 頁` : '都取貨了，勾「已取貨的也印」才會印'; ps.disabled = !l.length; };
+      count();
+      if (pp) pp.addEventListener('change', count);
+      ps.addEventListener('click', () => printSlips(g, slipList()));
+    }
     const cp = body.querySelector('[data-copy-pick]');
     if (cp) cp.addEventListener('click', (ev) => copy(pickText(d, state.pickup), ev.target));
     body.querySelectorAll('[data-picked]').forEach((c) => c.addEventListener('change', () => set(c.dataset.picked, { picked: c.checked }, '存檔中')));
